@@ -28,3 +28,7 @@ docker-down: deploy/.env
 
 smoke: deploy/.env
 	@MCP_HTTP_TOKEN=$$(sed -n 's/^MCP_HTTP_TOKEN=//p' deploy/.env) go test -buildvcs=false -count=1 -tags=compose ./tests/integration/...
+
+.PHONY: demo
+demo: build
+	go run -buildvcs=false ./cmd/demo
