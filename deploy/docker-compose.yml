@@ -1,0 +1,111 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?run make deploy/.env}"
+      LOAD_PASSWORD: "${LOAD_PASSWORD:?run make deploy/.env}"
+      DIAGNOSTIC_PASSWORD: "${DIAGNOSTIC_PASSWORD:?run make deploy/.env}"
+      POSTGRES_DB: opsdb
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_preload_libraries=pg_stat_statements"
+      - "-c"
+      - "pg_stat_statements.track=all"
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d opsdb"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  nats:
+    image: nats:2.10-alpine
+    command: ["-c", "/etc/nats/local.conf"]
+    volumes:
+      - ./nats.conf:/etc/nats/local.conf:ro
+    environment:
+      NATS_ADMIN_PASSWORD: "${NATS_ADMIN_PASSWORD:?run make deploy/.env}"
+      NATS_READ_PASSWORD: "${NATS_READ_PASSWORD:?run make deploy/.env}"
+    ports:
+      - "127.0.0.1:4222:4222"
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 4222 && nc -z 127.0.0.1 8222 || exit 1"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+
+  nats-init:
+    image: natsio/nats-box:0.20.2
+    environment:
+      NATS_URL: "nats://seed:${NATS_ADMIN_PASSWORD}@nats:4222"
+    depends_on:
+      nats:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        nats stream info ORDERS >/dev/null 2>&1 ||
+          nats stream add ORDERS --subjects="orders.*" --storage=memory --replicas=1 --defaults
+        nats consumer info ORDERS orders_worker >/dev/null 2>&1 ||
+          nats consumer add ORDERS orders_worker --pull --deliver=all --ack=explicit --max-deliver=3 --defaults
+        for i in $(seq 1 25); do
+          nats pub orders.created "order_$$i" >/dev/null
+        done
+
+  loadgen:
+    environment:
+      PGPASSWORD: "${LOAD_PASSWORD}"
+    image: postgres:16-alpine
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        while true; do
+          psql -v ON_ERROR_STOP=1 -h postgres -U ops_load -d opsdb -c "SELECT count(*), sum(amount_cents) FROM orders WHERE status = 'pending' AND payload LIKE '%xxx%';" >/dev/null
+          psql -v ON_ERROR_STOP=1 -h postgres -U ops_load -d opsdb -c "SELECT u.tier, count(*) FROM users u JOIN orders o ON o.user_id = u.id WHERE o.amount_cents > 5000 GROUP BY u.tier;" >/dev/null
+          psql -v ON_ERROR_STOP=1 -h postgres -U ops_load -d opsdb -c "UPDATE orders SET status = 'processing' WHERE id IN (SELECT id FROM orders WHERE status = 'pending' LIMIT 50);" >/dev/null
+          sleep 2
+        done
+
+  mcp-server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+      nats-init:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: "postgres://ops_reader:${DIAGNOSTIC_PASSWORD}@postgres:5432/opsdb?sslmode=disable"
+      NATS_URL: "nats://observer:${NATS_READ_PASSWORD}@nats:4222"
+      MCP_HTTP_TOKEN: "${MCP_HTTP_TOKEN:?run make deploy/.env}"
+      MCP_TRANSPORT: "sse"
+      MCP_HTTP_ADDR: ":8080"
+      PG_STATEMENT_TIMEOUT: "3s"
+      MCP_TOOL_TIMEOUT: "5s"
+      MCP_MAX_OUTPUT_CHARS: "16000"
+      MCP_MAX_CONCURRENT_EXPLAINS: "3"
+      LOG_LEVEL: "info"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/pg-ops-mcp", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  pgdata:
