@@ -701,3 +701,81 @@ dialog p {
   font-size: 14px;
   margin-top: 12px;
 }
+
+/* Keep the diagnosis in view with browser toolbars on a laptop. */
+@media (min-width: 971px) and (max-height: 740px) {
+  header .row {
+    height: 50px;
+  }
+  nav button {
+    height: 42px;
+  }
+  #intro {
+    margin: 10px 0;
+  }
+  h1 {
+    font-size: 29px;
+  }
+  #intro p {
+    margin-top: 3px;
+    font-size: 15px;
+  }
+  form {
+    padding: 10px 16px;
+  }
+  form label,
+  #broker label {
+    display: flex;
+    align-items: center;
+    max-width: none;
+    gap: 9px;
+  }
+  form input {
+    width: 88px;
+  }
+  form input,
+  form button {
+    height: 38px;
+  }
+  #summary {
+    min-height: 29px;
+  }
+  .grid article,
+  .flow article {
+    padding: 12px 18px;
+  }
+  .grid .big,
+  .flow .big {
+    margin: 5px 0 0;
+    font-size: 38px;
+  }
+  .grid pre {
+    margin-top: 10px;
+    padding: 10px 12px;
+  }
+  .grid .detail {
+    margin-top: 10px;
+    padding-top: 10px;
+  }
+  .metric {
+    margin-top: 7px;
+  }
+  .metric .bar {
+    margin-top: 3px;
+  }
+  .note {
+    margin-top: 9px;
+    padding: 8px 18px;
+  }
+}
+@media (min-width: 971px) and (max-width: 1100px) and (max-height: 740px) {
+  #broker {
+    gap: 7px;
+  }
+  #broker button {
+    padding-inline: 8px;
+  }
+  #broker input {
+    width: 72px;
+  }
+}

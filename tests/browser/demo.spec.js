@@ -118,3 +118,19 @@ test("warehouse shows the difference between undelivered and unconfirmed orders"
   await page.click('[value="purge"]');
   await expect(counts).toHaveText(["0", "0", "0"]);
 });
+
+test("the diagnosis stays visible on short laptop screens", async ({ page }) => {
+  await page.evaluate(() => document.fonts.ready);
+  for (const [width, height] of [
+    [1366, 650],
+    [1280, 620],
+    [1024, 640],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(page.locator("#result .note")).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await page.click("[value=index]");
+  await expect(page.locator(".matrix")).toHaveCount(2);
+  await expect(page.locator("#result .note")).toBeInViewport({ ratio: 1 });
+});
