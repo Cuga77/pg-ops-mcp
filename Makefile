@@ -10,8 +10,8 @@ tidy:
 test:
 	go test -buildvcs=false -race ./...
 
-test-integration:
-	go test -buildvcs=false -race -v -tags=integration ./tests/integration/...
+test-integration: build
+	go test -buildvcs=false -race -v -tags=integration ./tests/integration/... ./cmd/demo
 
 check: build test
 	go vet -buildvcs=false ./...
@@ -31,4 +31,5 @@ smoke: deploy/.env
 
 .PHONY: demo
 demo: build
-	go run -buildvcs=false ./cmd/demo
+	go build -buildvcs=false -o bin/demo ./cmd/demo
+	./bin/demo

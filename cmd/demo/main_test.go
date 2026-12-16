@@ -1,55 +1,38 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
-	"os"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
-func TestOfflineDemo(t *testing.T) {
-	page, err := os.ReadFile("../../demo/index.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, rest, ok := bytes.Cut(page, []byte(snapshotTag))
-	if !ok {
-		t.Fatal("snapshot missing")
-	}
-	raw, _, ok := bytes.Cut(rest, []byte("</script>"))
-	if !ok {
-		t.Fatal("unterminated snapshot")
-	}
-	var s snapshot
-	if err := json.Unmarshal(raw, &s); err != nil {
-		t.Fatal(err)
-	}
-	if s.SQL != query || s.DDL != createIndex || s.Rows != 50000 || s.DeniedSQL != rejected || s.DeniedError == "" || s.Warmups != warmups {
-		t.Fatal("the recorded example needs to be regenerated")
-	}
-	for node, plans := range map[string][]json.RawMessage{"Seq Scan": s.Before, "Index Only Scan": s.After} {
-		if len(plans) != samples {
-			t.Fatalf("%s: %d samples", node, len(plans))
+func TestLocalAPI(t *testing.T) {
+	const origin = "http://" + addr
+	h := handler(new(lab))
+	for _, tc := range []struct {
+		host, source, body string
+		want               int
+	}{
+		{"example.org", origin, "{}", 403},
+		{addr, "https://other.invalid", "{}", 403},
+		{addr, "", "{}", 403},
+		{addr, origin, `{"action":"exec","sql":"DELETE FROM orders"}`, 400},
+		{addr, origin, `{"action":"compare","id":5001}`, 400},
+		{addr, origin, `{"action":"load","count":-1}`, 400},
+		{addr, origin, `{"action":"fetch","count":101}`, 400},
+		{addr, origin, `{"action":"broker","admin":true}`, 400},
+		{addr, origin, `{"action":"broker"}{}`, 400},
+		{addr, origin, strings.Repeat(" ", 65536) + "{}", 400},
+	} {
+		r := httptest.NewRequest(http.MethodPost, origin+"/api/run", strings.NewReader(tc.body))
+		r.Host = tc.host
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", tc.source)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != tc.want {
+			t.Errorf("%s %s %.80s: got %d, want %d", tc.host, tc.source, tc.body, w.Code, tc.want)
 		}
-		for _, plan := range plans {
-			var result []struct{ Plan map[string]any }
-			if json.Unmarshal(plan, &result) != nil || len(result) != 1 || result[0].Plan["Node Type"] != node || result[0].Plan["Actual Rows"] != float64(10) {
-				t.Fatalf("unexpected %s result", node)
-			}
-		}
-	}
-}
-
-func TestRender(t *testing.T) {
-	raw := []byte(snapshotTag + "old</script><script>start()</script>")
-	out, err := render(raw, snapshot{SQL: "</script>"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bytes.Contains(out, []byte("old")) || bytes.Count(out, []byte("</script>")) != 2 || !bytes.HasSuffix(out, []byte("<script>start()</script>")) {
-		t.Fatal("unsafe or corrupted snapshot")
-	}
-	if _, err := render([]byte(snapshotTag), snapshot{}); err == nil {
-		t.Fatal("expected invalid template to fail")
 	}
 }
