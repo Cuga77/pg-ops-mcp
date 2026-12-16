@@ -191,12 +191,14 @@ func (l *lab) visits(ctx context.Context, r request, out *report) error {
 	if _, err := l.admin.Exec(ctx, "SELECT pg_stat_statements_reset()"); err != nil {
 		return err
 	}
-	sql := historySQL + fmt.Sprint(r.ID)
+	// Keep the statement shape stable even after pg_stat_statements_reset
+	// when pgx reuses a prepared plan from a previous experiment.
+	const sql = historySQL + "$1"
 	for range r.Count {
 		if _, err := l.load.Exec(ctx, "SELECT tier FROM users WHERE id = $1", r.ID); err != nil {
 			return err
 		}
-		rows, err := l.load.Query(ctx, sql)
+		rows, err := l.load.Query(ctx, sql, r.ID)
 		if err != nil {
 			return err
 		}

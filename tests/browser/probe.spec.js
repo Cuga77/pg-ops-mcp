@@ -75,7 +75,8 @@ test("an independent workload is visible on laptop screens without running the s
     expect(res.ok()).toBeTruthy();
   };
   await run("reset");
-  await run("diagnose");
+  // Reuse cached plans across repeated statistics resets.
+  for (let i = 0; i < 7; i++) await run("diagnose");
   const calls = [];
   page.on("request", (r) => {
     if (r.method() === "POST") calls.push(new URL(r.url()).pathname);

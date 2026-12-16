@@ -196,9 +196,11 @@ async function scan() {
   const locks = await read("check_locks_and_bloat");
   const broker = await read("inspect_broker_lag");
   const stats = await read("inspect_slow_queries");
-  // pg_stat_statements normalizes parameters. Explain a known example only,
-  // never execute arbitrary SQL taken from the statistics.
-  const history = stats.find((row) => row.query === "SELECT id, amount_cents FROM orders WHERE user_id = $1");
+  // Statistics can contain a bind parameter or a literal. Only explain the
+  // fixed example, never execute the text retrieved from pg_stat_statements.
+  const history = stats.some((row) =>
+    /^SELECT id, amount_cents FROM orders WHERE user_id = (?:\$1|[0-9]+)$/.test(row.query),
+  );
   const explain = history ? await read("explain_query") : null;
   remedy = diagnose(locks, broker, explain);
   if (remedy) {
