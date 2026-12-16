@@ -88,6 +88,8 @@ test("an independent workload is visible on laptop screens without running the s
   for (const [width, height] of [
     [1366, 650],
     [1280, 620],
+    [1280, 720],
+    [1440, 900],
     [1024, 640],
   ]) {
     await page.setViewportSize({ width, height });

@@ -174,7 +174,7 @@ function diagnose(locks, broker, explain) {
       action: "optimize",
       label: "Добавить индекс",
       title: "Поиск заказов просматривает всю таблицу",
-      detail: `Среди запросов найден поиск по user_id. Для клиента № 42 план показывает ${plan["Actual Rows"]} нужных строк и ${plan["Rows Removed by Filter"]} отброшенных. Проверим тот же запрос с индексом.`,
+      detail: `Для клиента № 42 PostgreSQL нашёл ${plan["Actual Rows"]} строк и отбросил ${plan["Rows Removed by Filter"]}. Проверим тот же запрос с индексом по user_id.`,
     };
   return null;
 }
