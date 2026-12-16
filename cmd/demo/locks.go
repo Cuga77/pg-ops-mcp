@@ -9,9 +9,10 @@ import (
 )
 
 type conflict struct {
-	id   int
-	stop chan struct{}
-	done chan struct{}
+	id      int
+	updated int64 // Read only after done closes.
+	stop    chan struct{}
+	done    chan struct{}
 }
 
 func rollback(tx pgx.Tx) {
@@ -33,7 +34,7 @@ func (l *lab) block(ctx context.Context, id int) error {
 	if err != nil {
 		return err
 	}
-	if _, err = holder.Exec(ctx, "UPDATE orders SET status = 'paid' WHERE id = $1", id); err != nil {
+	if _, err = holder.Exec(ctx, "UPDATE orders SET status = 'pending' WHERE id = $1", id); err != nil {
 		rollback(holder)
 		return err
 	}
@@ -55,7 +56,10 @@ func (l *lab) block(ctx context.Context, id int) error {
 		go func() {
 			defer close(finished)
 			defer rollback(waiter)
-			_, _ = waiter.Exec(lifetime, "UPDATE orders SET status = 'failed' WHERE id = $1", id)
+			tag, err := waiter.Exec(lifetime, "UPDATE orders SET status = 'paid' WHERE id = $1", id)
+			if err == nil {
+				c.updated = tag.RowsAffected()
+			}
 		}()
 		select {
 		case <-c.stop:

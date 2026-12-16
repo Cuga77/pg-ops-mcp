@@ -1,77 +1,81 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
-	"pg-ops-mcp/internal/security"
-
+	"github.com/jackc/pgx/v5"
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
 const createIndex = "CREATE INDEX orders_user_idx ON orders (user_id) INCLUDE (id, amount_cents)"
-const samples = 5
+const batchLimit = 100
 
 type request struct {
-	Action string  `json:"action"`
-	ID     int     `json:"id"`
-	Range  bool    `json:"range"`
-	SQL    string  `json:"sql"`
-	MinMS  float64 `json:"minMS"`
-	Count  int     `json:"count"`
+	Action string `json:"action"`
+	ID     int    `json:"id"`
+	Count  int    `json:"count"`
 }
 
 type call struct {
 	Tool   string          `json:"tool"`
 	Args   map[string]any  `json:"arguments"`
-	Result json.RawMessage `json:"result,omitempty"`
-	Error  string          `json:"error,omitempty"`
+	Result json.RawMessage `json:"result"`
 }
+
+type order struct {
+	ID     int64 `json:"id"`
+	Amount int   `json:"amountCents"`
+}
+
 type report struct {
-	Calls    []call `json:"calls"`
-	Version  string `json:"version"`
-	Rows     int    `json:"rows"`
-	DDL      string `json:"ddl,omitempty"`
-	LockedID int    `json:"lockedID,omitempty"`
+	Calls      []call  `json:"calls"`
+	Version    string  `json:"version"`
+	Rows       int     `json:"rows"`
+	DDL        string  `json:"ddl,omitempty"`
+	Orders     []order `json:"orders,omitempty"`
+	LockedID   int     `json:"lockedID,omitempty"`
+	ReleasedID int     `json:"releasedID,omitempty"`
+	Updated    int64   `json:"updated,omitempty"`
 }
 
 var errInput = errors.New("Проверьте параметры эксперимента")
-var errLocked = errors.New("Сначала снимите блокировку в разделе «Блокировки»")
+var errBatch = errors.New("В потоке уже есть партия. Обновите данные или сбросьте партию.")
+var errLocked = errors.New("Сначала освободите заказ на вкладке «Оплата»")
+
+func (l *lab) invoke(ctx context.Context, out *report, name string, args map[string]any) error {
+	var req mcp.CallToolRequest
+	req.Params.Name = name
+	req.Params.Arguments = args
+	res, err := l.cli.CallTool(ctx, req)
+	if err != nil {
+		return err
+	}
+	if len(res.Content) != 1 {
+		return errors.New("unexpected MCP content")
+	}
+	text, ok := res.Content[0].(mcp.TextContent)
+	if !ok {
+		return errors.New("expected MCP text")
+	}
+	if res.IsError {
+		return fmt.Errorf("%s failed: %s", name, text.Text)
+	}
+	raw := json.RawMessage(text.Text)
+	if !json.Valid(raw) {
+		return errors.New("invalid or truncated MCP response")
+	}
+	out.Calls = append(out.Calls, call{Tool: name, Args: args, Result: raw})
+	return nil
+}
 
 func (l *lab) execute(ctx context.Context, r request) (*report, error) {
 	out := &report{Version: l.version, Rows: l.rows}
-	invoke := func(name string, args map[string]any) error {
-		var req mcp.CallToolRequest
-		req.Params.Name = name
-		req.Params.Arguments = args
-		res, err := l.cli.CallTool(ctx, req)
-		if err != nil {
-			return err
-		}
-		if len(res.Content) != 1 {
-			return errors.New("unexpected MCP content")
-		}
-		text, ok := res.Content[0].(mcp.TextContent)
-		if !ok {
-			return errors.New("expected MCP text")
-		}
-		c := call{Tool: name, Args: args}
-		if res.IsError {
-			if r.Action != "sql" {
-				return fmt.Errorf("%s failed: %s", name, text.Text)
-			}
-			c.Error = text.Text
-		} else if json.Valid([]byte(text.Text)) {
-			c.Result = json.RawMessage(text.Text)
-		} else {
-			return errors.New("invalid or truncated MCP response")
-		}
-		out.Calls = append(out.Calls, c)
-		return nil
-	}
 	if l.lock != nil {
 		select {
 		case <-l.lock.done:
@@ -80,62 +84,18 @@ func (l *lab) execute(ctx context.Context, r request) (*report, error) {
 		}
 	}
 	switch r.Action {
-	case "compare":
-		if r.ID < 1 || r.ID > 5000 {
+	case "diagnose", "index":
+		if r.ID < 1 || r.ID > 5000 || r.Count < 1 || r.Count > 50 {
 			return out, errInput
 		}
 		if l.lock != nil {
 			return out, errLocked
 		}
-		op := "="
-		if r.Range {
-			op = "<="
-		}
-		query := fmt.Sprintf("SELECT id, amount_cents FROM orders WHERE user_id %s %d", op, r.ID)
-		out.DDL = createIndex
-		measure := func() error {
-			for range samples {
-				if err := invoke("explain_query", map[string]any{"sql": query, "analyze": true}); err != nil {
-					return err
-				}
-			}
-			return nil
-		}
-		return out, l.compare(ctx, measure)
-	case "sql":
-		if len(r.SQL) == 0 || len(r.SQL) > security.MaxSQLBytes {
-			return out, errInput
-		}
-		return out, invoke("explain_query", map[string]any{"sql": r.SQL, "analyze": false})
-	case "load", "slow", "clear":
-		if r.MinMS < 0 || r.MinMS > 60000 {
-			return out, errInput
-		}
-		if r.Action == "load" {
-			if r.Count < 1 || r.Count > 50 {
-				return out, errInput
-			}
-			for i := range r.Count {
-				for _, q := range []struct {
-					sql  string
-					args []any
-				}{
-					{"SELECT count(*) FROM orders WHERE payload LIKE '%missing%'", nil},
-					{"SELECT tier, sum(amount_cents) FROM orders JOIN users ON users.id = orders.user_id GROUP BY tier", nil},
-					{"SELECT status FROM orders WHERE id = $1", []any{i + 1}},
-				} {
-					if _, err := l.load.Exec(ctx, q.sql, q.args...); err != nil {
-						return out, err
-					}
-				}
-			}
-		} else if r.Action == "clear" {
-			if _, err := l.admin.Exec(ctx, "SELECT pg_stat_statements_reset()"); err != nil {
-				return out, err
-			}
-		}
-		return out, invoke("inspect_slow_queries", map[string]any{"min_mean_ms": r.MinMS, "limit": 10})
+		return out, l.history(ctx, r, out)
 	case "block", "release", "locks":
+		inspect := func() error {
+			return l.invoke(ctx, out, "check_locks_and_bloat", map[string]any{"min_tx_sec": 0, "limit": 10})
+		}
 		if r.Action == "block" {
 			if r.ID < 1 || r.ID > l.rows {
 				return out, errInput
@@ -146,48 +106,90 @@ func (l *lab) execute(ctx context.Context, r request) (*report, error) {
 			if err := l.block(ctx, r.ID); err != nil {
 				return out, err
 			}
-		} else if r.Action == "release" {
+		} else if r.Action == "release" && l.lock != nil {
+			if err := inspect(); err != nil {
+				return out, err
+			}
+			c := l.lock
 			l.release()
+			out.ReleasedID = c.id
+			out.Updated = c.updated
 		}
 		if l.lock != nil {
 			out.LockedID = l.lock.id
 		}
-		return out, invoke("check_locks_and_bloat", map[string]any{"min_tx_sec": 0, "limit": 10})
+		return out, inspect()
 	case "broker", "publish", "fetch", "ack", "purge":
+		inspect := func() error {
+			return l.invoke(ctx, out, "inspect_broker_lag", map[string]any{"stream_filter": "ORDERS"})
+		}
+		if r.Action == "fetch" || r.Action == "ack" {
+			if err := inspect(); err != nil {
+				return out, err
+			}
+		}
 		if err := l.queue(ctx, r); err != nil {
 			return out, err
 		}
-		return out, invoke("inspect_broker_lag", map[string]any{"stream_filter": "ORDERS"})
+		return out, inspect()
 	default:
 		return out, errInput
 	}
 }
 
-// Each comparison leaves the schema in its original state, even on disconnect.
-func (l *lab) compare(ctx context.Context, measure func() error) (err error) {
+// Replay the same three reads on each visit. Only the private lab's workload
+// role is measured. Reset between trials so cumulative totals are comparable.
+func (l *lab) history(ctx context.Context, r request, out *report) (err error) {
 	const drop = "DROP INDEX IF EXISTS orders_user_idx"
 	if _, err = l.admin.Exec(ctx, drop); err != nil {
 		return err
 	}
-	if err = measure(); err != nil {
+	if r.Action == "index" {
+		defer func() {
+			cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			_, dropErr := l.admin.Exec(cleanup, drop)
+			err = errors.Join(err, dropErr)
+		}()
+		if _, err = l.admin.Exec(ctx, createIndex); err != nil {
+			return err
+		}
+		out.DDL = createIndex
+	}
+	if _, err = l.admin.Exec(ctx, "SELECT pg_stat_statements_reset()"); err != nil {
 		return err
 	}
-	defer func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		_, dropErr := l.admin.Exec(cleanup, drop)
-		err = errors.Join(err, dropErr)
-	}()
-	if _, err = l.admin.Exec(ctx, createIndex); err != nil {
+	const history = "SELECT id, amount_cents FROM orders WHERE user_id = "
+	sql := history + fmt.Sprint(r.ID)
+	for range r.Count {
+		if _, err = l.load.Exec(ctx, "SELECT tier FROM users WHERE id = $1", r.ID); err != nil {
+			return err
+		}
+		rows, err := l.load.Query(ctx, sql)
+		if err != nil {
+			return err
+		}
+		orders, err := pgx.CollectRows(rows, pgx.RowToStructByPos[order])
+		if err != nil {
+			return err
+		}
+		if len(orders) == 0 {
+			return errors.New("missing orders for customer")
+		}
+		// Query the same order even if the plan changes the result order.
+		slices.SortFunc(orders, func(a, b order) int { return cmp.Compare(a.ID, b.ID) })
+		if _, err = l.load.Exec(ctx, "SELECT status FROM orders WHERE id = $1", orders[0].ID); err != nil {
+			return err
+		}
+		out.Orders = orders
+	}
+	if err = l.invoke(ctx, out, "inspect_slow_queries", map[string]any{"min_mean_ms": 0, "limit": 10}); err != nil {
 		return err
 	}
-	return measure()
+	return l.invoke(ctx, out, "explain_query", map[string]any{"sql": sql, "analyze": true})
 }
 
 func (l *lab) queue(ctx context.Context, r request) error {
-	if (r.Action == "publish" || r.Action == "fetch") && (r.Count < 1 || r.Count > 100) {
-		return errInput
-	}
 	switch r.Action {
 	case "purge":
 		if err := l.stream.Purge(ctx); err != nil {
@@ -195,13 +197,24 @@ func (l *lab) queue(ctx context.Context, r request) error {
 		}
 		l.pending = nil
 	case "publish":
-		for range r.Count {
-			if _, err := l.js.Publish(ctx, "orders.created", []byte(`{"event":"order_created"}`)); err != nil {
+		if r.Count < 1 || r.Count > batchLimit {
+			return errInput
+		}
+		info, err := l.stream.Info(ctx)
+		if err != nil {
+			return err
+		}
+		if info.State.Msgs != 0 {
+			return errBatch
+		}
+		for i := range r.Count {
+			body := fmt.Appendf(nil, `{"event":"order_created","order_id":%d}`, i+1)
+			if _, err := l.js.Publish(ctx, "orders.created", body); err != nil {
 				return err
 			}
 		}
 	case "fetch":
-		batch, err := l.worker.FetchNoWait(r.Count)
+		batch, err := l.worker.FetchNoWait(batchLimit)
 		if err != nil {
 			return err
 		}

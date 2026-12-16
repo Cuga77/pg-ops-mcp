@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Лаборатория · pg-ops-mcp</title>
+    <title>Интернет-магазин · pg-ops-mcp</title>
     <link rel="stylesheet" href="fonts.css" />
     <link rel="stylesheet" href="style.css" />
     <script defer src="app.js"></script>
@@ -18,107 +18,64 @@
             <path d="M1 11 16 3 31 11 16 19Z" fill="#70edbe" /></svg
           >pg-ops-mcp</strong
         >
-        <span class="subtitle">Лаборатория</span>
+        <span class="subtitle">Интернет-магазин</span>
         <span id="status" role="status">Подключение…</span>
-        <button id="raw" disabled><i data-icon="code"></i>Ответ MCP</button>
+        <button id="raw" disabled><i data-icon="code"></i>Вызовы MCP</button>
         <button id="full" aria-label="Полный экран" title="Полный экран"><i data-icon="full"></i></button>
       </div>
     </header>
     <main class="wrap">
-      <nav aria-label="Эксперименты">
-        <button data-tab="compare"><i data-icon="index"></i>Индексы</button>
-        <button data-tab="slow"><i data-icon="activity"></i>Медленные запросы</button>
-        <button data-tab="locks"><i data-icon="lock"></i>Блокировки</button>
-        <button data-tab="broker"><i data-icon="queue"></i>JetStream</button>
-        <button data-tab="sql"><i data-icon="code"></i>Свой SQL</button>
+      <nav aria-label="Сценарии">
+        <button data-tab="history"><i data-icon="activity"></i>История заказов</button>
+        <button data-tab="locks"><i data-icon="lock"></i>Оплата</button>
+        <button data-tab="broker"><i data-icon="queue"></i>Склад</button>
       </nav>
-
       <div id="intro">
-        <div class="row">
-          <h1></h1>
-          <code id="tool"></code>
-        </div>
+        <div class="eyebrow" id="step"></div>
+        <h1></h1>
         <p></p>
       </div>
-      <form id="compare">
-        <label
-          >Условие<select name="range">
-            <option value="one">Клиент с ID</option>
-            <option value="many">Все с ID до</option>
-          </select></label
-        >
+      <form id="history">
         <label>ID клиента<input name="id" type="number" min="1" max="5000" value="42" required /></label>
-        <code class="query"
-          ><b>SELECT</b> id, amount_cents <b>FROM</b> orders<br /><b>WHERE</b> user_id <span id="op">=</span>
-          <em id="client"></em
-        ></code>
-        <button class="primary" value="compare"><i data-icon="play"></i>Сравнить планы</button>
-      </form>
-      <form id="slow" hidden>
-        <label>Повторов<input name="count" type="number" min="1" max="50" value="10" required /></label>
-        <button class="primary" value="load"><i data-icon="play"></i>Создать нагрузку</button>
         <label
-          >Среднее время от, мс<input
-            name="minMS"
-            type="number"
-            min="0"
-            max="60000"
-            step="any"
-            value="0"
-            required
+          >Открытий страницы<input name="count" type="number" min="1" max="50" value="20" required
         /></label>
-        <button value="slow" formnovalidate><i data-icon="refresh"></i>Обновить</button>
-        <button value="clear" formnovalidate>Сбросить статистику</button>
+        <button value="diagnose"><i data-icon="refresh"></i>Найти причину</button>
+        <button value="index"><i data-icon="play"></i>Проверить индекс</button>
       </form>
       <form id="locks" hidden>
-        <label>ID заказа<input name="id" type="number" min="1" max="50000" value="17" required /></label>
-        <button class="primary" value="block"><i data-icon="lock"></i>Создать конфликт</button>
-        <button value="release" formnovalidate>Снять блокировку</button>
+        <label>Номер заказа<input name="id" type="number" min="1" max="50000" value="17" required /></label>
+        <button value="block"><i data-icon="play"></i>Воспроизвести зависание</button>
+        <button value="release" formnovalidate>Освободить заказ</button>
         <button value="locks" formnovalidate><i data-icon="refresh"></i>Обновить</button>
       </form>
       <form id="broker" hidden>
-        <label>Размер партии<input name="count" type="number" min="1" max="100" value="25" required /></label>
-        <button class="primary" value="publish"><i data-icon="plus"></i>Отправить</button>
-        <button value="fetch">Получить партию</button>
-        <button value="ack" formnovalidate>Подтвердить все</button>
-        <button value="purge" formnovalidate>Очистить поток</button>
-        <button value="broker" formnovalidate><i data-icon="refresh"></i>Обновить</button>
-      </form>
-      <form id="sql" hidden>
         <label
-          >Пример<select name="example">
-            <option>Поиск заказа</option>
-            <option>Суммы по статусам</option>
-            <option>Связь таблиц</option>
-            <option>Попытка DELETE</option>
-          </select></label
-        >
-        <span
-          >orders (id, user_id, status, amount_cents, payload, created_at)<br />users (id, email, tier,
-          created_at)</span
-        >
-        <button class="primary" value="sql"><i data-icon="play"></i>Проверить SQL</button>
-        <textarea
-          name="sql"
-          rows="3"
-          spellcheck="false"
-          aria-label="SQL"
-          required
-          maxlength="16384"
-        ></textarea>
+          >Заказов в партии<input name="count" type="number" min="1" max="100" value="25" required
+        /></label>
+        <button value="publish"><i data-icon="play"></i>Отправить на склад</button>
+        <button value="fetch" formnovalidate>Забрать из очереди</button>
+        <button value="ack" formnovalidate>Подтвердить приём</button>
+        <button value="purge" formnovalidate>Сбросить</button>
+        <button value="broker" formnovalidate aria-label="Обновить" title="Обновить">
+          <i data-icon="refresh"></i>
+        </button>
       </form>
       <p id="error" role="alert" hidden></p>
       <div class="row" id="summary"><span id="caption" role="status"></span><span id="updated"></span></div>
       <section id="result" aria-label="Результат"></section>
-      <footer class="row"><span id="source"></span></footer>
+      <footer class="row">
+        <span id="source"></span><span>Стенд меняет данные · MCP читает метрики и планы</span>
+      </footer>
       <noscript>Включите JavaScript и откройте локальный адрес после запуска make demo.</noscript>
     </main>
     <dialog>
       <div class="row">
-        <h2>Ответ MCP</h2>
+        <h2>Вызовы MCP</h2>
         <select aria-label="Вызов инструмента"></select
         ><button aria-label="Закрыть" id="close">✕</button>
       </div>
+      <p></p>
       <pre></pre>
     </dialog>
   </body>

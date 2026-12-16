@@ -42,8 +42,7 @@ form,
 }
 button,
 input,
-select,
-textarea {
+select {
   background: #20232e;
   color: var(--white);
   border: 1px solid #373b49;
@@ -158,7 +157,7 @@ nav button[aria-current] {
   box-shadow: inset 0 -2px var(--mint);
 }
 #intro {
-  margin: 30px 0 23px;
+  margin: 24px 0 21px;
 }
 h1,
 h2,
@@ -178,24 +177,10 @@ p {
   font-size: 16px;
 }
 code,
-pre,
-textarea {
+pre {
   font: 500 14px/1.6 var(--mono);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
-}
-#tool {
-  padding: 4px 11px;
-  color: var(--violet);
-  background: #b59aff0e;
-  border: 1px solid #b59aff33;
-  border-radius: 8px;
-  font-size: 13px;
-}
-#tool::before {
-  content: "ƒ  ";
-  font-style: italic;
-  font-weight: bold;
 }
 form,
 article,
@@ -219,8 +204,7 @@ label {
   font-weight: 700;
 }
 input,
-select,
-textarea {
+select {
   font-size: 15px;
   background: #10121a;
   padding-inline: 12px;
@@ -231,42 +215,6 @@ input {
 }
 select {
   cursor: pointer;
-}
-.query {
-  white-space: normal;
-  flex: 1;
-  margin: 0 10px 1px;
-  font-size: 14px;
-}
-.query b,
-.tree b {
-  color: var(--violet);
-}
-.query em {
-  color: var(--mint);
-  font-style: normal;
-}
-#sql span {
-  margin: auto;
-  font: 13px/1.7 var(--mono);
-  color: var(--gray);
-  overflow-wrap: anywhere;
-}
-textarea {
-  height: auto;
-  width: 100%;
-  padding: 14px;
-  resize: vertical;
-  color: var(--mint);
-  font-weight: 500;
-}
-#slow label:nth-of-type(2),
-#locks button:last-child,
-#broker button:last-child {
-  margin-left: auto;
-}
-#slow input[name="minMS"] {
-  width: 100%;
 }
 #summary {
   color: var(--gray);
@@ -325,10 +273,6 @@ h3 {
   letter-spacing: 0;
   margin-left: 6px;
 }
-.measure {
-  margin: 16px 0 20px;
-  align-items: end;
-}
 .muted,
 .detail,
 footer,
@@ -337,13 +281,6 @@ footer,
 article p {
   color: var(--gray);
   font-size: 14px;
-}
-.spark {
-  width: 32%;
-  height: auto;
-  color: var(--accent);
-  margin: 0 4px 8px 0;
-  overflow: visible;
 }
 .matrix {
   width: 100%;
@@ -396,8 +333,7 @@ footer {
   padding: 18px 3px 26px;
   font-size: 13px;
 }
-#error,
-.denied {
+#error {
   padding: 16px;
   color: #ffb1a2;
   background: #ff8a7910;
@@ -424,45 +360,10 @@ pre {
   border-radius: 10px;
   color: #ccd4ed;
 }
-table {
-  border-collapse: collapse;
-  width: 100%;
-  font-variant-numeric: tabular-nums;
-}
-th,
-td {
-  padding: 17px 12px;
-  text-align: right;
-  border-bottom: 1px solid var(--border);
-}
-th {
-  color: var(--gray);
-  font-size: 13px;
-}
-td:first-child,
-th:first-child {
-  text-align: left;
-  width: 58%;
-}
-td:last-child {
-  color: var(--mint);
-  font-weight: 800;
-}
-tr:last-child td {
-  border: 0;
-}
-.table {
-  padding: 4px 14px;
-  overflow: auto;
-}
-table code {
-  display: block;
-  min-width: 230px;
-}
 .bar {
   display: block;
   color: var(--violet);
-  height: 5px;
+  height: 8px;
   margin-top: 9px;
   background: #303342;
   border-radius: 3px;
@@ -483,33 +384,7 @@ table code {
 .grid h2 {
   overflow-wrap: anywhere;
 }
-.tree {
-  margin-top: 12px;
-  border-left: 2px solid #b59aff66;
-  padding-left: 18px;
-}
-.tree code {
-  display: block;
-  margin-top: 5px;
-}
-.tree .tree {
-  margin-left: 10px;
-}
-
 @media (max-width: 970px) {
-  #slow label:nth-of-type(2),
-  #locks button:last-child,
-  #broker button:last-child {
-    margin-left: 0;
-  }
-  .query {
-    order: 1;
-    margin: 6px 0 0;
-    flex-basis: 100%;
-  }
-  #compare .primary {
-    margin-left: auto;
-  }
   .subtitle {
     display: none;
   }
@@ -520,9 +395,6 @@ table code {
   }
   .grid article {
     padding: 18px;
-  }
-  .spark {
-    width: 27%;
   }
   .flow {
     gap: 8px;
@@ -578,9 +450,6 @@ table code {
   #intro {
     margin: 20px 0 16px;
   }
-  #tool {
-    font-size: 11px;
-  }
   p {
     font-size: 14px;
   }
@@ -607,10 +476,8 @@ table code {
   .muted {
     font-size: 13px;
   }
-  .query,
   code,
-  pre,
-  textarea {
+  pre {
     font-size: 13px;
   }
   .flow article {
@@ -625,25 +492,9 @@ table code {
   .flow p {
     margin: 0;
   }
-  .tree {
-    padding-left: 6px;
-  }
-  .tree .tree {
-    margin-left: 2px;
-  }
   dialog select {
     width: auto;
     font-size: 13px;
-  }
-  #sql span {
-    order: 2;
-  }
-  td,
-  th {
-    padding: 10px 6px;
-  }
-  .table {
-    padding: 2px 6px;
   }
 }
 @media (min-width: 971px) and (max-height: 850px) {
@@ -669,9 +520,6 @@ table code {
   .grid article {
     padding: 17px 22px;
   }
-  .measure {
-    margin: 7px 0 12px;
-  }
   .big {
     font-size: 46px;
   }
@@ -689,4 +537,167 @@ table code {
 .flow .bar {
   color: var(--accent);
   grid-column: 1 / -1;
+}
+
+#history button:first-of-type,
+#locks button:last-child,
+#broker button:last-child {
+  margin-left: auto;
+}
+form input {
+  width: 100%;
+}
+form label {
+  max-width: 165px;
+}
+form button,
+form button.primary {
+  padding-inline: 16px;
+}
+#broker button {
+  font-size: 14px;
+  padding-inline: 12px;
+}
+#broker label {
+  max-width: 135px;
+}
+.eyebrow {
+  color: var(--mint);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  margin-bottom: 7px;
+}
+.evidence {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--gray);
+  font-size: 13px;
+  flex-wrap: wrap;
+  margin: 15px 3px 0;
+}
+.evidence button {
+  font-family: var(--mono);
+  font-weight: 500;
+  height: auto;
+  border: 1px solid #b59aff30;
+  color: var(--violet);
+  border-radius: 5px;
+  font-size: 12px;
+  background: #b59aff10;
+  padding: 3px 9px;
+}
+.metric {
+  margin-top: 16px;
+  font-size: 14px;
+}
+.metric b {
+  font-variant-numeric: tabular-nums;
+}
+.metric:not(:first-of-type) .bar {
+  color: var(--gray);
+}
+.metric .bar {
+  margin-top: 6px;
+}
+article.amber {
+  --accent: #ffcb86;
+  background: linear-gradient(120deg, #ffcb860a, transparent 58%), var(--panel);
+}
+.grid .big {
+  margin: 12px 0 0;
+}
+.grid .detail {
+  margin-top: 18px;
+}
+.matrix {
+  margin-bottom: 0;
+}
+details {
+  margin-top: 12px;
+  color: var(--gray);
+  font-size: 14px;
+}
+details p {
+  font-size: 14px;
+}
+summary {
+  cursor: pointer;
+}
+footer {
+  gap: 12px;
+}
+@media (max-width: 1100px) {
+  #broker button:last-child {
+    margin-left: 0;
+  }
+  #broker button {
+    flex-grow: 1;
+  }
+}
+@media (max-width: 740px) {
+  #history button:first-of-type,
+  #locks button:last-child {
+    margin-left: 0;
+  }
+  #broker label,
+  form label {
+    max-width: none;
+    flex-basis: 40%;
+  }
+  #history button {
+    padding-inline: 8px;
+    font-size: 14px;
+  }
+  .evidence {
+    gap: 6px;
+  }
+  .evidence button {
+    font-size: 11px;
+  }
+  nav {
+    gap: 8px;
+    justify-content: space-between;
+  }
+  nav button {
+    font-size: 13px;
+  }
+  nav i {
+    display: none;
+  }
+  dialog select {
+    order: 1;
+    width: 100%;
+  }
+}
+@media (min-width: 971px) and (max-height: 850px) {
+  #intro {
+    margin: 14px 0;
+  }
+  .eyebrow {
+    font-size: 11px;
+    margin-bottom: 3px;
+  }
+  .metric {
+    margin-top: 11px;
+  }
+  .evidence {
+    margin-top: 9px;
+  }
+  .note {
+    padding-block: 10px;
+  }
+}
+
+form button {
+  transition: none;
+}
+#result .note strong {
+  font-variant-numeric: tabular-nums;
+}
+dialog p {
+  font-size: 14px;
+  margin-top: 12px;
 }

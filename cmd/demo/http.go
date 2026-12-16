@@ -44,7 +44,7 @@ func handler(l *lab, addr string) http.Handler {
 		defer cancel()
 		result, err := l.execute(ctx, req)
 		switch {
-		case errors.Is(err, errInput), errors.Is(err, errLocked):
+		case errors.Is(err, errInput), errors.Is(err, errLocked), errors.Is(err, errBatch):
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		case err != nil:
 			log.Printf("experiment failed (%T)", err)

@@ -7,7 +7,7 @@ async function ready(page) {
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
-  await expect(page.locator(".matrix")).toHaveCount(2);
+  await expect(page.locator(".metric")).toHaveCount(3);
 });
 
 test("editing the filter keeps the measured cards and the MCP response", async ({ page }) => {
@@ -16,35 +16,34 @@ test("editing the filter keeps the measured cards and the MCP response", async (
     if (r.method() === "POST") actions.push(r.postDataJSON().action);
   });
   const card = await page.locator("#result article").first().elementHandle();
-  const id = page.locator("#compare input");
-  await page.selectOption("#compare select", "many");
+  const id = page.locator("#history input[name=id]");
+  await expect(page.locator("nav button")).toHaveCount(3);
   await id.fill("3200");
   await expect(id).toBeFocused();
-  await expect(page.locator(".query")).toContainText("<= 3200");
-  await expect(page.locator("#caption")).toContainText("ID = 42");
+  await expect(page.locator("[value=index]")).toBeDisabled();
+  await expect(page.locator("#caption")).toContainText("№ 42");
   await expect(page.locator("#raw")).toBeEnabled();
   expect(actions).toEqual([]);
   expect(await card.evaluate((node) => node.isConnected)).toBe(true);
   await id.press("Enter");
   await ready(page);
-  await expect(page.locator("#caption")).toContainText("ID ≤ 3200");
-  await expect(page.locator(".detail b").first()).toHaveText("32 000");
+  await expect(page.locator("#caption")).toContainText("№ 3200");
+  await expect(page.locator("#result pre")).toContainText("user_id = 3200");
   expect(await card.evaluate((node) => node.isConnected)).toBe(true);
-  await page.click('[data-tab="compare"]');
-  expect(actions).toEqual(["compare"]);
+  await page.click('[data-tab="history"]');
+  expect(actions).toEqual(["diagnose"]);
 });
 
-test("Enter in the threshold field only reads statistics", async ({ page }) => {
-  await page.click('[data-tab="slow"]');
-  await ready(page);
-  await page.fill("#slow [name=count]", "");
-  const threshold = page.locator("#slow [name=minMS]");
-  await threshold.fill("0.5");
-  const next = page.waitForRequest("**/api/run");
-  await threshold.press("Enter");
-  expect((await next).postDataJSON()).toEqual({ action: "slow", minMS: 0.5 });
-  await ready(page);
-  await expect(threshold).toBeFocused();
+test("inspection and index trial expose all four real MCP calls", async ({ page }) => {
+  await page.click("[value=index]");
+  await expect(page.locator(".matrix")).toHaveCount(2);
+  await expect(page.locator(".note")).toContainText("Совпали все 10");
+  await page.click("[data-tool=explain_query]");
+  await expect(page.locator("dialog option")).toHaveCount(4);
+  await expect(page.locator("dialog pre")).toContainText("orders_user_idx");
+  await page.selectOption("dialog select", { index: 0 });
+  await expect(page.locator("dialog pre")).toContainText("inspect_slow_queries");
+  await page.click("#close");
 });
 
 test("polling preserves the lock card, SQL selection and focus", async ({ page }) => {
@@ -65,12 +64,12 @@ test("polling preserves the lock card, SQL selection and focus", async ({ page }
   expect(await page.evaluate(() => window.getSelection().toString())).toBe(selected);
   await expect(button).toBeFocused();
   await button.click();
-  await expect(page.locator("#result .empty")).toBeVisible();
+  await expect(page.locator("#result .note")).toContainText("удалось обновить");
+  await expect(page.locator(".green .big")).toHaveText("0");
 });
 
 test("a late response cannot overwrite another tab or a newer draft", async ({ page }) => {
-  await page.click('[data-tab="sql"]');
-  await ready(page);
+  const id = page.locator("#history [name=id]");
   let deliver;
   const gate = new Promise((resolve) => {
     deliver = resolve;
@@ -84,35 +83,36 @@ test("a late response cannot overwrite another tab or a newer draft", async ({ p
     },
     { times: 1 },
   );
-  await page.fill("textarea", "SELECT id FROM users WHERE id=555");
-  await page.click('[value="sql"]');
-  await page.fill("textarea", "SELECT id FROM users WHERE id=123");
+  await id.fill("555");
+  await page.click('[value="diagnose"]');
+  await id.fill("123");
   await page.click('[data-tab="broker"]');
   deliver();
   await expect(page.locator("#result .flow")).toBeVisible();
-  await page.click('[data-tab="sql"]');
-  await expect(page.locator("textarea")).toHaveValue(/123/);
+  await page.click('[data-tab="history"]');
+  await expect(id).toHaveValue(/123/);
   await expect(page.locator("#result")).toContainText("555");
-  await expect(page.locator("#caption")).toContainText("Предыдущий результат");
+  await expect(page.locator("#caption")).toContainText("Предыдущий замер");
   await page.route("**/api/run", (route) => route.fulfill({ status: 409, body: "Стенд занят" }), {
     times: 1,
   });
-  await page.click('[value="sql"]');
+  await page.click('[value="diagnose"]');
   await expect(page.locator("#error")).toHaveText("Стенд занят");
   await expect(page.locator("#result")).toContainText("555");
-  await page.click('[value="sql"]');
+  await page.click('[value="diagnose"]');
   await expect(page.locator("#result")).toContainText("123");
   await expect(page.locator("#error")).toBeHidden();
 });
 
-test("an empty draft batch size does not block ACK or reset", async ({ page }) => {
+test("warehouse shows the difference between undelivered and unconfirmed orders", async ({ page }) => {
   await page.click('[data-tab="broker"]');
   await page.fill("#broker input", "2");
   await page.click('[value="publish"]');
-  await page.click('[value="fetch"]');
   const counts = page.locator(".flow .big");
+  await expect(counts).toHaveText(["2", "0", "0"]);
+  await page.click('[value="fetch"]');
   await expect(counts).toHaveText(["0", "2", "0"]);
-  await page.fill("#broker input", "");
+  await expect(page.locator("#broker input")).toBeDisabled();
   await page.click('[value="ack"]');
   await expect(counts).toHaveText(["0", "0", "2"]);
   await page.click('[value="purge"]');

@@ -3,14 +3,12 @@
 const $ = (selector) => document.querySelector(selector);
 const icons = {
   code: "M7 6l-6 6 6 6m10-12 6 6-6 6M14 3l-4 18",
-  index: "M4 3v18m0-14h7m-7 10h7M11 4h9v6h-9zM11 14h9v6h-9z",
   lock: "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3",
   activity: "M2 12h5l4-9 4 18 3-9h4",
   queue: "M3 5h14m-14 7h18M3 19h11",
   full: "M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6",
   play: "M6 4l13 8-13 8z",
   refresh: "M20 5v6h-6m6 0a8 8 0 1 0-2 7",
-  plus: "M4 12h16M12 4v16",
 };
 function icon(name, size = 18) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -24,60 +22,6 @@ const empty = (name, title, help) =>
   `<div class="empty"><i>${icon(name, 32)}</i><h2>${title}</h2><p>${help}</p></div>`;
 const note = (value, title, help) =>
   `<div class="note"><strong>${value}</strong><div><h3>${title}</h3><p>${help}</p></div></div>`;
-
-const examples = [
-  "SELECT id, status, amount_cents FROM orders WHERE id = 17",
-  "SELECT status, SUM(amount_cents) FROM orders GROUP BY status",
-  "SELECT users.email, orders.amount_cents FROM users\nJOIN orders ON orders.user_id = users.id WHERE users.id = 42",
-  "DELETE FROM orders WHERE id = 17",
-];
-const tabs = {
-  compare: [
-    "Как индекс меняет поиск",
-    "Выберите одного клиента или диапазон. Сравните время и число обращений к буферам PostgreSQL.",
-    "explain_query",
-    comparison,
-  ],
-  slow: [
-    "Куда уходит время базы",
-    "Запустите поиск по тексту, расчёт выручки и поиск по ключу. Отфильтруйте запросы по среднему времени.",
-    "inspect_slow_queries",
-    slow,
-  ],
-  locks: [
-    "Кто задержал заказ",
-    "Две транзакции попробуют изменить один заказ. Найдите блокирующий процесс и откатите обе транзакции.",
-    "check_locks_and_bloat",
-    locks,
-  ],
-  broker: [
-    "Отставание обработчика",
-    "Отправьте события в JetStream, получите часть из них и подтвердите обработку. Следите за очередью на каждом шаге.",
-    "inspect_broker_lag",
-    broker,
-  ],
-  sql: [
-    "Проверка своего SQL",
-    "Введите запрос или выберите пример. MCP проверит его и запросит у PostgreSQL план без выполнения запроса.",
-    "explain_query",
-    sql,
-  ],
-};
-
-function spark(times, index) {
-  const max = Math.max(...times),
-    min = Math.min(...times);
-  const pts = times.map((t, i) => [
-    (i * 140) / (times.length - 1),
-    max === min ? 24 : 44 - (38 * (t - min)) / (max - min),
-  ]);
-  return `<svg class="spark" viewBox="0 0 140 52" role="img" aria-label="Замеры в миллисекундах">
-    <title>${times.map((t) => num(t, 3)).join(" · ")} мс</title>
-    <defs><linearGradient id="area${index}" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".25"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
-    <polygon fill="url(#area${index})" points="0,52 ${pts.join(" ")} 140,52"/>
-    <polyline fill="none" stroke="currentColor" stroke-width="2" points="${pts.join(" ")}"/>
-    ${pts.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3" fill="currentColor"/>`).join("")}</svg>`;
-}
 
 function matrix(n, max, index) {
   const lit = max ? Math.ceil((200 * n) / max) : 0;
@@ -98,155 +42,212 @@ function matrix(n, max, index) {
   </svg>`;
 }
 
-function series(calls) {
-  const plans = calls.map((c) => c.result[0]);
-  const times = plans.map((p) => p["Execution Time"]);
-  const time = [...times].sort((a, b) => a - b)[Math.floor(times.length / 2)];
-  const plan = plans[times.indexOf(time)].Plan;
-  const blocks = plan["Shared Hit Blocks"] + plan["Shared Read Blocks"];
-  return { times, time, plan, blocks };
+const tabs = {
+  history: [
+    "01 / 03   ·   Личный кабинет",
+    "Почему долго открываются мои заказы?",
+    "На странице три запроса. Найдите самый затратный и проверьте, ускорит ли его индекс.",
+    historyReport,
+  ],
+  locks: [
+    "02 / 03   ·   Платёж",
+    "Почему оплата не меняет статус заказа?",
+    "Два процесса меняют один заказ. Узнайте, какой из них мешает записать оплату.",
+    lockReport,
+  ],
+  broker: [
+    "03 / 03   ·   Доставка",
+    "Где застряли заказы по пути на склад?",
+    "Проследите путь партии в JetStream. Узнайте, получил ли склад заказы и подтвердил ли приём.",
+    warehouseReport,
+  ],
+};
+
+function evidence(data) {
+  const tools = [...new Set(data.calls.map((c) => c.tool))];
+  return `<div class="evidence">Как это узнали ${tools.map((t) => `<button data-tool="${esc(t)}">${esc(t)} ↗</button>`).join("")}</div>`;
 }
 
-function comparison(data) {
-  const half = data.calls.length / 2;
-  const pair = [series(data.calls.slice(0, half)), series(data.calls.slice(half))];
-  const [before, after] = pair;
+function measured(data) {
+  const stats = data.calls.find((c) => c.tool === "inspect_slow_queries").result;
+  const access = data.calls.find((c) => c.tool === "explain_query");
+  const plan = access.result[0].Plan;
+  const history = stats.find((row) => row.query.includes("WHERE user_id"));
+  const profile = stats.find((row) => row.query.includes("FROM users"));
+  const status = stats.find((row) => row.query.includes("SELECT status FROM orders"));
+  const traffic = [
+    ["История заказов", history],
+    ["Профиль клиента", profile],
+    ["Статус заказа", status],
+  ];
+  if (traffic.some(([, row]) => !row)) throw new Error("Missing page statistics");
+  traffic.sort((a, b) => b[1].total_exec_ms - a[1].total_exec_ms);
+  const total = traffic.reduce((sum, [, row]) => sum + row.total_exec_ms, 0);
+  return {
+    history,
+    traffic,
+    total,
+    plan,
+    sql: access.arguments.sql,
+    blocks: plan["Shared Hit Blocks"] + plan["Shared Read Blocks"],
+  };
+}
+
+function historyReport(data) {
+  const before = measured(data.baseline ?? data);
+  if (!data.baseline) {
+    const { plan, history, traffic, total, sql } = before;
+    const share = (ms) => (total ? (100 * ms) / total : 0);
+    const bars = traffic
+      .map(
+        ([label, row]) => `<div class="metric">
+      <div class="row"><span>${label}</span><b>${num(row.total_exec_ms, 2)} мс</b></div>
+      <svg class="bar" width="100%" aria-hidden="true"><rect fill="currentColor" height="100%" width="${share(row.total_exec_ms)}%"/></svg>
+    </div>`,
+      )
+      .join("");
+    const full = plan["Node Type"] === "Seq Scan";
+    return (
+      `<div class="grid">
+      <article><h2>Куда уходит время базы</h2>
+      <p>Суммарное время · по ${num(history.calls)} вызовов каждого запроса</p>${bars}</article>
+      <article class="amber">
+        <div class="row"><h2>Поиск заказов</h2><span class="badge">${esc(plan["Node Type"])}</span></div>
+        <div class="big">${num(plan["Rows Removed by Filter"] ?? 0)}</div>
+        <div class="muted">строк отсеяно, чтобы вернуть ${num(plan["Actual Rows"])} заказов</div>
+        <pre>${esc(sql)}</pre>
+      </article>
+    </div>` +
+      note(
+        num(share(history.total_exec_ms), 1) + " %",
+        "Доля поиска заказов в общем времени трёх запросов",
+        (full ? "PostgreSQL просматривает всю таблицу. " : "") +
+          "Нажмите «Проверить индекс». Стенд повторит те же запросы с индексом по клиенту.",
+      )
+    );
+  }
+  const after = measured(data);
   const max = Math.max(before.blocks, after.blocks);
-  const cards = pair
+  const cards = [before, after]
     .map(
-      ({ times, time, plan, blocks }, i) => `
+      ({ plan, history, blocks }, i) => `
     <article class="${i ? "green" : ""}">
       <div class="row"><h2>${i ? "С индексом" : "Без индекса"}</h2><span class="badge">${esc(plan["Node Type"])}</span></div>
-      <div class="row measure">
-        <div><div class="big">${num(time, 3)}<small>мс</small></div><div class="muted">Медиана · ${half} замеров</div></div>
-        ${spark(times, i)}
-      </div>
-      <div class="row muted">Обращения к буферам<b>${num(blocks)}</b></div>
-      ${matrix(blocks, max, i)}
-      <div class="row detail"><span>Получено строк <b>${num(plan["Actual Rows"])}</b></span>
-        ${
-          plan["Heap Fetches"] != null
-            ? `<span>Обращений к таблице <b>${num(plan["Heap Fetches"])}</b></span>`
-            : `<span>Отсеяно фильтром <b>${num(plan["Rows Removed by Filter"] ?? 0)}</b></span>`
-        }
-      </div>
+      <div class="big">${num(history.mean_exec_ms, 3)}<small>мс</small></div>
+      <div class="muted">Поиск заказов · среднее за ${num(history.calls)} вызовов</div>
+      <div class="row detail"><span>Обращения к буферам за один поиск</span><b>${num(blocks)}</b></div>
+      ${matrix(blocks, max)}
     </article>`,
     )
     .join("");
-  const diff = before.time - after.time;
-  const factor =
-    Math.min(before.time, after.time) > 0
-      ? num(Math.max(before.time, after.time) / Math.min(before.time, after.time), 1) + "×"
-      : "—";
-  const delta =
-    diff === 0 ? "Медианы совпали" : diff > 0 ? "Поиск с индексом быстрее" : "Поиск с индексом медленнее";
+  const same = JSON.stringify(data.orders) === JSON.stringify(data.baseline.orders);
+  const a = before.history.mean_exec_ms,
+    b = after.history.mean_exec_ms;
+  const change = a ? num(Math.abs((100 * (a - b)) / a), 1) + " %" : "";
+  const title = !same
+    ? "Состав заказов изменился"
+    : !a
+      ? "Исходное время ниже точности измерения"
+      : a === b
+        ? "Среднее время совпало"
+        : `Время запроса ${a > b ? "сократилось" : "выросло"} на ${change}`;
   return (
     `<div class="grid">${cards}</div>` +
     note(
-      factor,
-      `${delta} · ${num(before.blocks)} → ${num(after.blocks)} обращений к буферам`,
-      `<code>${esc(data.ddl)}</code><br>После сравнения стенд удалил индекс. Время его создания в замеры не входит.`,
-    )
+      same ? "✓" : "!",
+      title,
+      (same ? `Проверили ID и суммы заказов. Совпали все ${data.orders.length} записей. ` : "") +
+        "Стенд удалил временный индекс после замера.",
+    ) +
+    `<details><summary>Как проверяли результат</summary><pre>${esc(before.sql)}\n${esc(data.ddl)}</pre>
+     <p>Сравниваем среднее время выполнения SQL из статистики базы. Обращения к буферам получены отдельным вызовом EXPLAIN ANALYZE. Время сети и создания индекса в расчёт не входит.</p></details>`
   );
 }
 
-function slow(data, rows) {
-  if (!rows.length)
-    return empty(
-      "activity",
-      "Запросов с таким порогом пока нет",
-      "Создайте нагрузку или уменьшите порог и нажмите «Обновить».",
-    );
-  const body = rows
-    .map(
-      (r) => `<tr>
-    <td><code>${esc(r.query)}</code><svg class="bar" width="100%" aria-hidden="true"><rect fill="currentColor" height="5" width="${rows[0].total_exec_ms ? (100 * r.total_exec_ms) / rows[0].total_exec_ms : 0}%"/></svg></td>
-    <td>${num(r.calls)}</td><td>${num(r.mean_exec_ms, 3)}</td><td>${num(r.total_exec_ms, 2)}</td>
-  </tr>`,
-    )
-    .join("");
-  return (
-    `<article class="table"><table><thead><tr><th>Запрос</th><th>Вызовы</th><th>Среднее, мс</th><th>Всего, мс</th></tr></thead><tbody>${body}</tbody></table></article>` +
-    note(
-      num(rows.length),
-      "Запросы по суммарному времени",
-      "pg_stat_statements объединяет похожие запросы и заменяет значения на $1, $2 и т. д. Повторите нагрузку и сравните число вызовов.",
-    )
-  );
-}
-
-function locks(data, report) {
+function lockReport(data, report) {
   const lock = report.active_locks[0];
-  if (!lock)
+  const previous = data.calls.length > 1 && data.calls[0].result.active_locks[0];
+  if (!lock && !previous)
     return empty(
       "lock",
-      "Нет ожидающих транзакций",
-      "Создайте конфликт и проследите, как растёт время ожидания второго процесса.",
+      "Сейчас никто не ждёт",
+      "Нажмите «Воспроизвести зависание». Одна транзакция удержит заказ, вторая попробует записать оплату.",
     );
-  const wait = lock.blocked_wait_sec == null ? "—" : num(lock.blocked_wait_sec, 1) + " с";
+  const pair = lock || previous;
+  const wait = pair.blocked_wait_sec == null ? "—" : num(pair.blocked_wait_sec, 1) + " с";
+  if (!lock) {
+    const confirmed = data.updated === 1 && report.active_locks.length === 0;
+    return (
+      `<div class="grid"><article><h2>До освобождения</h2><div class="big">${wait}</div>
+      <p>Процесс ${pair.blocked_pid} ждал завершения транзакции ${pair.blocking_pid}.</p></article>
+      <article class="green"><h2>Повторная проверка MCP</h2><div class="big">${num(report.active_locks.length)}</div><p>Ожиданий блокировок в базе</p></article></div>` +
+      note(
+        confirmed ? "✓" : "!",
+        confirmed
+          ? `Статус заказа № ${data.releasedID} удалось обновить`
+          : "Ожидание исчезло. Обновление не подтверждено",
+        confirmed
+          ? "После освобождения строки запрос оплаты обновил одну запись. Стенд откатил тестовое изменение."
+          : "Проверьте оба ответа MCP.",
+      )
+    );
+  }
   return (
     `<div class="grid">
-    <article><h2>Держит блокировку</h2><div class="big">PID ${lock.blocking_pid}</div>
-    <p>${esc(lock.blocking_user)} · ${esc(lock.blocking_state)}</p><pre>${esc(lock.blocking_query)}</pre></article>
-    <article class="green"><h2>Ждёт освобождения</h2><div class="big">PID ${lock.blocked_pid}</div>
-    <p>${esc(lock.blocked_user)} · заказ № ${data.lockedID}</p><pre>${esc(lock.blocked_query)}</pre></article></div>` +
+    <article><div class="row"><h2>Удерживает заказ</h2><span class="badge">${esc(pair.blocking_state)}</span></div>
+      <div class="big">PID ${pair.blocking_pid}</div>
+      <p>Изменил заказ № ${data.lockedID} и оставил транзакцию открытой.</p>
+      <pre>${esc(pair.blocking_query)}</pre></article>
+    <article class="amber"><h2>Ждёт записи оплаты</h2><div class="big">PID ${pair.blocked_pid}</div>
+    <p>Пытается изменить ту же строку в таблице orders.</p><pre>${esc(pair.blocked_query)}</pre></article>
+    </div>` +
     note(
       wait,
-      "Время ожидания по данным PostgreSQL",
-      "Проверяем раз в секунду. Снимите блокировку вручную или дождитесь автоматического отката через минуту после старта.",
+      `Процесс ${pair.blocked_pid} ждёт процесс ${pair.blocking_pid}`,
+      "Нажмите «Освободить заказ». Стенд откатит первую транзакцию, затем MCP проверит ожидания. Через минуту стенд сделает откат автоматически.",
     )
   );
 }
 
-function broker(data, report) {
-  const stream = report.streams[0];
-  const worker = stream?.consumers[0];
+function warehouseReport(data, report) {
+  const stream = report.streams[0],
+    worker = stream?.consumers[0];
   if (!worker) return empty("queue", "Обработчик не найден", "Проверьте поток ORDERS и обновите данные.");
-  const pending = worker.num_pending,
-    inflight = worker.num_ack_pending;
   const total = stream.messages,
-    done = total - pending - inflight;
+    waiting = worker.num_pending,
+    inflight = worker.num_ack_pending;
+  const confirmed = total - waiting - inflight;
   const columns = [
-    ["В очереди", pending, "Ждут доставки"],
-    ["У обработчика", inflight, "Ждут подтверждения"],
-    ["Подтверждено", done, "Получен ACK"],
+    ["В очереди", waiting, "Склад ещё не забрал"],
+    ["На складе", inflight, "Нет подтверждения"],
+    ["Принято", confirmed, "Получено подтверждение"],
   ];
-  return (
-    `<div class="flow">${columns
-      .map(
-        ([label, count, hint], i) => `<article class="${i === 2 ? "green" : ""}">
-    <h2>${label}</h2><div class="big">${num(count)}</div><p>${hint}</p>
-    <svg class="bar" width="100%" aria-hidden="true"><rect fill="currentColor" height="5" width="${total ? (100 * count) / total : 0}%"/></svg></article>`,
-      )
-      .join("")}</div>` +
-    note(
-      num(total),
-      `Сообщения в ${esc(stream.name)} · ${esc(worker.consumer)}`,
-      "Подтверждение снимает ожидание ACK. Сообщения остаются в потоке. Число подтверждённых рассчитывается как разность общего числа и двух очередей.",
+  const cards = columns
+    .map(
+      ([label, n, desc], i) => `<article class="${["", "amber", "green"][i]}">
+    <h2>${label}</h2><div class="big">${num(n)}</div><p>${desc}</p>
+    <svg class="bar" width="100%" aria-hidden="true"><rect fill="currentColor" height="100%" width="${total ? (100 * n) / total : 0}%"/></svg>
+    </article>`,
     )
-  );
-}
-
-function tree(plan) {
-  return `<div class="tree"><h3><b>${esc(plan["Node Type"])}</b> ${esc(plan["Relation Name"] ?? "")}</h3>
-    <span class="muted">Оценка строк · ${num(plan["Plan Rows"])} &nbsp; Стоимость · ${num(plan["Total Cost"], 2)}</span>
-    ${["Index Name", "Index Cond", "Filter", "Hash Cond"]
-      .filter((k) => plan[k])
-      .map((k) => `<code>${k} · ${esc(plan[k])}</code>`)
-      .join("")}
-    ${(plan.Plans ?? []).map(tree).join("")}</div>`;
-}
-function sql(data, result) {
-  const c = data.calls[0];
-  if (c.error)
-    return `<article class="denied"><h2>Сервер отклонил запрос</h2><pre>${esc(c.error)}</pre><p>Проверьте синтаксис и права. Для этого инструмента нужен один поддерживаемый SELECT.</p></article>`;
+    .join("");
+  let title = "Очередь пуста",
+    help = "Отправьте партию на склад. Стенд опубликует событие для каждого заказа.";
+  if (waiting) {
+    title = "События ещё в очереди";
+    help =
+      "MCP видит недоставленные сообщения. Нажмите «Забрать из очереди», чтобы запустить обработчик склада.";
+  } else if (inflight) {
+    title = "Склад получил события, но не подтвердил приём";
+    help =
+      "Доставка завершена. Обработчик ещё не отправил ACK. Нажмите «Подтвердить приём» и проверьте оба счётчика.";
+  } else if (total) {
+    title = "Все события подтверждены";
+    help = "Обе очереди пусты. События остаются в потоке ORDERS. Чтобы повторить опыт, сбросьте партию.";
+  }
   return (
-    `<article><div class="row"><h2>План PostgreSQL</h2><span class="badge">analyze = false</span></div>${tree(result[0].Plan)}</article>` +
-    note(
-      "EXPLAIN",
-      "Как прочитать план",
-      "Вложенные операции передают строки родительским. Стоимость выражена в условных единицах планировщика. Время выполнения здесь не измеряется.",
-    )
+    `<div class="flow">${cards}</div>` +
+    note(`${confirmed} / ${total}`, title, help) +
+    `<p class="muted">${esc(stream.name)} → ${esc(worker.consumer)} · Подтверждено = всего − в очереди − без подтверждения.</p>`
   );
 }
 
@@ -288,82 +289,72 @@ function updateResult(parent, next) {
   while (parent.childNodes.length > nodes.length) parent.lastChild.remove();
 }
 
-function preview() {
-  text($("#op"), field("compare", "range").value === "one" ? "=" : "<=");
-  text($("#client"), field("compare", "id").value || "…");
-}
-function example() {
-  field("sql", "sql").value = examples[field("sql", "example").selectedIndex];
-}
-
-// Request only the fields used by this action. In particular, a draft batch
-// size must never prevent an ACK, a refresh or a rollback.
 function parameters(action) {
   const values = { action };
-  if (action === "compare") {
-    values.id = field("compare", "id").valueAsNumber;
-    values.range = field("compare", "range").value === "many";
+  if (action === "diagnose" || action === "index") {
+    values.id = field("history", "id").valueAsNumber;
+    values.count = field("history", "count").valueAsNumber;
   }
-  if (action === "sql") values.sql = field("sql", "sql").value;
   if (action === "block") values.id = field("locks", "id").valueAsNumber;
-  if (["slow", "load", "clear"].includes(action)) values.minMS = field("slow", "minMS").valueAsNumber;
-  if (action === "load") values.count = field("slow", "count").valueAsNumber;
-  if (action === "publish" || action === "fetch") values.count = field("broker", "count").valueAsNumber;
+  if (action === "publish") values.count = field("broker", "count").valueAsNumber;
   return values;
 }
 
-function caption() {
-  const view = views.get(tab);
-  const old = view?.params;
-  let label = "",
-    changed = false;
-  if (old) {
-    const draft = parameters(tab);
-    if (tab === "compare") {
-      changed = old.id !== draft.id || old.range !== draft.range;
-      label = `ID ${old.range ? "≤" : "="} ${old.id}`;
-    } else if (tab === "slow") {
-      changed = old.minMS !== draft.minMS;
-      label = `Порог · ${old.minMS.toLocaleString("ru-RU", { maximumFractionDigits: 12 })} мс`;
-    } else if (tab === "sql") {
-      changed = old.sql !== draft.sql;
-      label = changed ? "Запрос изменён" : "Результат проверки";
-    } else if (tab === "locks") {
-      label = view.data.lockedID
-        ? `Заказ № ${view.data.lockedID} · обновление раз в секунду`
-        : "Состояние блокировок";
-    } else label = "Состояние потока";
-    if (changed || view.error) label = "Предыдущий результат · " + label;
-  }
-  if (pending.has(tab)) label = label ? label + " · обновляем…" : "Запрос к MCP…";
-  text($("#caption"), label);
-  $("#caption").classList.toggle("changed", changed || !!view?.error);
+function draftChanged(view) {
+  const current = parameters("diagnose");
+  return view?.params?.id !== current.id || view.params.count !== current.count;
 }
 
 function controls() {
-  const data = views.get(tab)?.data;
-  const lock = tab === "locks" && data?.lockedID;
-  const worker = tab === "broker" && data?.calls[0].result.streams[0]?.consumers[0];
-  const inactive = {
-    block: !!lock,
-    release: !lock,
-    fetch: !worker?.num_pending,
-    ack: !worker?.num_ack_pending,
-  };
+  const view = views.get(tab);
+  const data = view?.data;
+  const report = data?.calls.at(-1).result;
   const busy = pending.has(tab);
-  for (const btn of document.querySelectorAll("#" + tab + " button")) {
-    const disabled = busy || !!inactive[btn.value];
-    if (btn.disabled !== disabled) btn.disabled = disabled;
-  }
-  if (tab === "locks") {
+  let caption = "",
+    next,
+    disabled = {};
+  if (tab === "history") {
+    const changed = draftChanged(view);
+    if (data) caption = `Клиент № ${view.params.id} · открытий страницы — ${view.params.count}`;
+    disabled.index = changed || !data;
+    next = changed || !data || data.baseline ? "diagnose" : "index";
+  } else if (tab === "locks") {
     const id = field("locks", "id");
+    const lock = data?.lockedID;
     if (id.disabled !== !!lock) id.disabled = !!lock;
     if (lock && id.valueAsNumber !== lock) id.value = lock;
+    disabled = { block: !!lock, release: !lock };
+    next = lock ? "release" : "block";
+    caption = lock ? "Идёт ожидание · обновление раз в секунду" : "Ожидания в PostgreSQL";
+  } else {
+    const stream = report?.streams[0],
+      worker = stream?.consumers[0];
+    const count = field("broker", "count");
+    const active = !!stream?.messages;
+    if (count.disabled !== active) count.disabled = active;
+    if (active && count.valueAsNumber !== stream.messages) count.value = stream.messages;
+    disabled = {
+      publish: active,
+      fetch: !worker?.num_pending,
+      ack: !worker?.num_ack_pending,
+      purge: !active,
+    };
+    next = !active ? "publish" : worker?.num_pending ? "fetch" : worker?.num_ack_pending ? "ack" : "purge";
+    caption = active ? `Событий в потоке ORDERS · ${num(stream.messages)}` : "Поток ORDERS";
   }
+  for (const btn of document.querySelectorAll("#" + tab + " button")) {
+    const inactive = busy || !!disabled[btn.value];
+    if (btn.disabled !== inactive) btn.disabled = inactive;
+    btn.classList.toggle("primary", btn.value === next);
+  }
+  const stale = !!data && (!!view.error || (tab === "history" && draftChanged(view)));
+  if (stale) caption = "Предыдущий замер · " + caption;
+  if (busy) caption = caption ? caption + " · проверяем…" : "Запрос к MCP…";
+  text($("#caption"), caption);
+  $("#caption").classList.toggle("changed", stale);
   if ($("#raw").disabled !== !data) $("#raw").disabled = !data;
   if (busy) output.setAttribute("aria-busy", "true");
   else if (output.hasAttribute("aria-busy")) output.removeAttribute("aria-busy");
-  caption();
 }
 
 function display() {
@@ -371,7 +362,7 @@ function display() {
   const data = view?.data;
   if (data) {
     const template = document.createElement("template");
-    template.innerHTML = tabs[tab][3](data, data.calls[0].result);
+    template.innerHTML = tabs[tab][3](data, data.calls.at(-1).result) + evidence(data);
     updateResult(output, template.content);
   } else output.replaceChildren();
   text($("#updated"), view?.time || "");
@@ -411,6 +402,7 @@ function run(action, mode = "manual") {
   if (pending.has(name) || (poll && polling)) return;
   if (poll) polling = true;
   const params = parameters(action);
+  const original = views.get(name)?.data;
   if (!poll) {
     pending.add(name);
     controls();
@@ -420,6 +412,7 @@ function run(action, mode = "manual") {
       try {
         if (mode !== "manual" && name !== tab) return;
         const data = await request(params);
+        if (action === "index") data.baseline = original.baseline ?? original;
         views.set(name, { data, params, time: "Обновлено в " + new Date().toLocaleTimeString("ru-RU") });
         text($("#status"), "MCP подключён");
         if (!$("#status").classList.contains("live")) $("#status").classList.add("live");
@@ -460,32 +453,52 @@ function openTab(name) {
   tab = name;
   $("#" + name).hidden = false;
   $('nav [data-tab="' + name + '"]').setAttribute("aria-current", "page");
-  const [title, desc, tool] = tabs[name];
+  const [step, title, desc] = tabs[name];
+  text($("#step"), step);
   text($("h1"), title);
   text($("#intro p"), desc);
-  text($("#tool"), tool);
   display();
-  if (name === "compare" || name === "sql") {
-    if (!views.has(name)) run(name, "auto");
-  } else if (name !== "slow" || field("slow", "minMS").validity.valid) {
-    run(name, "auto");
-  }
+  if (name !== "history") run(name, "auto");
+  else if (!views.has(name) && $("#history").checkValidity()) run("diagnose", "auto");
 }
 
 function showCall() {
-  $("dialog pre").textContent = JSON.stringify(dialogCalls[$("dialog select").selectedIndex], null, 2);
-}
-$("#raw").onclick = () => {
-  dialogCalls = views.get(tab).data.calls;
-  const half = dialogCalls.length / 2;
-  $("dialog select").hidden = dialogCalls.length === 1;
-  $("dialog select").replaceChildren(
-    ...dialogCalls.map(
-      (_, i) => new Option((i < half ? "Без индекса" : "С индексом") + " · " + ((i % half) + 1), i),
-    ),
+  const call = dialogCalls[$("dialog select").selectedIndex];
+  text(
+    $("dialog p"),
+    {
+      inspect_slow_queries:
+        "MCP читает pg_stat_statements. Поле total_exec_ms показывает время всех вызовов запроса, mean_exec_ms — среднее за вызов.",
+      explain_query:
+        "MCP запрашивает у PostgreSQL фактический план. Node Type показывает способ поиска, Actual Rows — число полученных строк. Shared Hit Blocks и Shared Read Blocks вместе дают число обращений к буферам.",
+      check_locks_and_bloat:
+        "MCP показывает, кто кого ждёт. В active_locks поле blocked_pid указывает на ожидающий процесс, blocking_pid — на процесс, который его задерживает.",
+      inspect_broker_lag:
+        "MCP опрашивает JetStream от имени наблюдателя. num_pending показывает недоставленные сообщения, num_ack_pending — полученные без подтверждения.",
+    }[call.tool],
   );
+  $("dialog pre").textContent = JSON.stringify(call, null, 2);
+  $("dialog pre").scrollTop = 0;
+}
+function openCalls(tool) {
+  const { data } = views.get(tab);
+  dialogCalls = data.baseline ? [...data.baseline.calls, ...data.calls] : data.calls;
+  const select = $("dialog select");
+  select.hidden = dialogCalls.length === 1;
+  select.replaceChildren(
+    ...dialogCalls.map((c, i) => {
+      const phase = tab === "history" ? (i < 2 ? "До индекса" : "С индексом") : i === 0 ? "До" : "После";
+      return new Option(phase + " · " + c.tool, i);
+    }),
+  );
+  select.selectedIndex = tool ? dialogCalls.findLastIndex((c) => c.tool === tool) : 0;
   showCall();
   dialog.showModal();
+}
+$("#raw").onclick = () => openCalls();
+output.onclick = (event) => {
+  const button = event.target.closest("[data-tool]");
+  if (button) openCalls(button.dataset.tool);
 };
 $("dialog select").onchange = showCall;
 $("#close").onclick = () => dialog.close();
@@ -499,30 +512,12 @@ $("nav").onclick = (event) => {
 document.querySelectorAll("form").forEach((form) => {
   form.onsubmit = (event) => {
     event.preventDefault();
-    if (tab === "slow" && !field("slow", "minMS").reportValidity()) return;
     run(event.submitter?.value || tab);
   };
 });
-$("#compare").oninput = () => {
-  preview();
-  caption();
-};
-field("sql", "sql").oninput = caption;
-field("sql", "example").onchange = () => {
-  example();
-  caption();
-};
-field("slow", "minMS").oninput = caption;
-field("slow", "minMS").onkeydown = (event) => {
-  if (event.key === "Enter") {
-    event.preventDefault();
-    $("#slow").requestSubmit($('#slow button[value="slow"]'));
-  }
-};
+$("#history").oninput = controls;
 setInterval(() => {
   if (tab === "locks" && views.get(tab)?.data?.lockedID && !dialog.open && !document.hidden)
     run("locks", "poll");
 }, 1000);
-example();
-preview();
-openTab("compare");
+openTab("history");
