@@ -16,6 +16,19 @@ import (
 func TestLiveDemo(t *testing.T) {
 	t.Chdir("../..")
 	err := withLab(t.Context(), func(l *lab) error {
+		// A query from a separate connection must be visible to MCP without
+		// any simulator action or browser-provided metrics.
+		if _, err := l.load.Exec(t.Context(), "SELECT count(*) FROM users WHERE tier = 'pro'"); err != nil {
+			t.Fatal(err)
+		}
+		trace, err := probe(t.Context(), l.cli, "inspect_slow_queries")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if trace.Request.ID.String() != trace.Response.ID.String() || !bytes.Contains(trace.Response.Result, []byte("SELECT count(*) FROM users WHERE tier")) {
+			t.Fatalf("expected the independent query with matching JSON-RPC IDs: %+v", trace)
+		}
+
 		h := handler(l, addr)
 		run := func(input request) *report {
 			t.Helper()

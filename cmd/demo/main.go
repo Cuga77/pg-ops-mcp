@@ -20,6 +20,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mark3labs/mcp-go/client"
+	"github.com/mark3labs/mcp-go/client/transport"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/network"
@@ -91,10 +92,13 @@ func remove(c testcontainers.Container) {
 func withLab(parent context.Context, serve func(*lab) error) error {
 	ctx, cancel := context.WithTimeout(parent, 4*time.Minute)
 	defer cancel()
-	reader, loader, seed, observer := rand.Text(), rand.Text(), rand.Text(), rand.Text()
+	reader, loader := rand.Text(), rand.Text()
+	// NATS parses environment substitutions as configuration literals.
+	seed, observer := "seed"+rand.Text(), "reader"+rand.Text()
 	pg, err := postgres.Run(ctx, "postgres:16-alpine",
 		postgres.WithDatabase("opsdb"), postgres.WithUsername("postgres"), postgres.WithPassword(rand.Text()),
 		postgres.WithInitScripts("deploy/init.sql"),
+		testcontainers.WithLabels(map[string]string{"pg-ops-mcp.lab": "postgres"}),
 		testcontainers.WithEnv(map[string]string{"DIAGNOSTIC_PASSWORD": reader, "LOAD_PASSWORD": loader}),
 		testcontainers.WithCmdArgs("-c", "shared_preload_libraries=pg_stat_statements"), localPort("5432/tcp"),
 		postgres.BasicWaitStrategies())
@@ -171,11 +175,13 @@ func withLab(parent context.Context, serve func(*lab) error) error {
 
 	pgURL.User = url.UserPassword("ops_reader", reader)
 	natsURL := url.URL{Scheme: "nats", Host: host, User: url.UserPassword("observer", observer)}
-	l.cli, err = client.NewStdioMCPClient("./bin/pg-ops-mcp", []string{
+	stdio := transport.NewStdio("./bin/pg-ops-mcp", []string{
 		"DATABASE_URL=" + pgURL.String(), "MCP_TRANSPORT=stdio", "NATS_URL=" + natsURL.String(),
 		"MCP_MAX_OUTPUT_CHARS=65536", "LOG_LEVEL=error",
 	})
-	if err != nil {
+	l.cli = client.NewClient(&tracedStdio{stdio})
+	// The child must outlive the container setup deadline.
+	if err = l.cli.Start(parent); err != nil {
 		return err
 	}
 	defer l.cli.Close()

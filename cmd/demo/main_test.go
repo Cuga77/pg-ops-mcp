@@ -38,3 +38,11 @@ func TestLocalAPI(t *testing.T) {
 		}
 	}
 }
+
+func TestProbeRejectsLabActions(t *testing.T) {
+	for _, name := range []string{"incident", "drain", "optimize", "unlock", "reset"} {
+		if _, err := probe(t.Context(), nil, name); err != errInput {
+			t.Errorf("probe accepted %q", name)
+		}
+	}
+}

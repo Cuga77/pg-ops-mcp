@@ -6,7 +6,7 @@ async function ready(page) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/practice.html");
   await expect(page.locator(".metric")).toHaveCount(3);
 });
 

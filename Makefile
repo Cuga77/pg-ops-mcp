@@ -39,3 +39,7 @@ test-browser: build
 	go build -buildvcs=false -o bin/demo-test ./cmd/demo
 	npm ci --prefix tests/browser --ignore-scripts --no-fund --no-audit
 	npm test --prefix tests/browser
+
+.PHONY: demo-lock
+demo-lock:
+	@sh demo/lock.sh

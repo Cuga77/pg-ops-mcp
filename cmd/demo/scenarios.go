@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"time"
 
@@ -13,7 +14,9 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
-const createIndex = "CREATE INDEX orders_user_idx ON orders (user_id) INCLUDE (id, amount_cents)"
+const historySQL = "SELECT id, amount_cents FROM orders WHERE user_id = "
+const drop = "DROP INDEX IF EXISTS orders_user_idx"
+const createIndex = "CREATE INDEX IF NOT EXISTS orders_user_idx ON orders (user_id) INCLUDE (id, amount_cents)"
 const batchLimit = 100
 
 type request struct {
@@ -84,6 +87,26 @@ func (l *lab) execute(ctx context.Context, r request) (*report, error) {
 		}
 	}
 	switch r.Action {
+	case "reset":
+		return nil, l.reset(ctx)
+	case "incident":
+		return nil, l.simulate(ctx)
+	case "unlock":
+		l.release()
+		return nil, nil
+	case "drain":
+		if err := l.fetch(batchLimit); err != nil {
+			return nil, err
+		}
+		return nil, l.queue(ctx, request{Action: "ack"})
+	case "optimize":
+		if l.lock != nil {
+			return nil, errLocked
+		}
+		if _, err := l.admin.Exec(ctx, createIndex); err != nil {
+			return nil, err
+		}
+		return nil, l.visits(ctx, request{ID: 42, Count: 20}, new(report))
 	case "diagnose", "index":
 		if r.ID < 1 || r.ID > 5000 || r.Count < 1 || r.Count > 50 {
 			return out, errInput
@@ -140,7 +163,6 @@ func (l *lab) execute(ctx context.Context, r request) (*report, error) {
 // Replay the same three reads on each visit. Only the private lab's workload
 // role is measured. Reset between trials so cumulative totals are comparable.
 func (l *lab) history(ctx context.Context, r request, out *report) (err error) {
-	const drop = "DROP INDEX IF EXISTS orders_user_idx"
 	if _, err = l.admin.Exec(ctx, drop); err != nil {
 		return err
 	}
@@ -156,13 +178,22 @@ func (l *lab) history(ctx context.Context, r request, out *report) (err error) {
 		}
 		out.DDL = createIndex
 	}
-	if _, err = l.admin.Exec(ctx, "SELECT pg_stat_statements_reset()"); err != nil {
+	if err = l.visits(ctx, r, out); err != nil {
 		return err
 	}
-	const history = "SELECT id, amount_cents FROM orders WHERE user_id = "
-	sql := history + fmt.Sprint(r.ID)
+	if err = l.invoke(ctx, out, "inspect_slow_queries", map[string]any{"min_mean_ms": 0, "limit": 10}); err != nil {
+		return err
+	}
+	return l.invoke(ctx, out, "explain_query", map[string]any{"sql": historySQL + fmt.Sprint(r.ID), "analyze": true})
+}
+
+func (l *lab) visits(ctx context.Context, r request, out *report) error {
+	if _, err := l.admin.Exec(ctx, "SELECT pg_stat_statements_reset()"); err != nil {
+		return err
+	}
+	sql := historySQL + fmt.Sprint(r.ID)
 	for range r.Count {
-		if _, err = l.load.Exec(ctx, "SELECT tier FROM users WHERE id = $1", r.ID); err != nil {
+		if _, err := l.load.Exec(ctx, "SELECT tier FROM users WHERE id = $1", r.ID); err != nil {
 			return err
 		}
 		rows, err := l.load.Query(ctx, sql)
@@ -183,10 +214,53 @@ func (l *lab) history(ctx context.Context, r request, out *report) (err error) {
 		}
 		out.Orders = orders
 	}
-	if err = l.invoke(ctx, out, "inspect_slow_queries", map[string]any{"min_mean_ms": 0, "limit": 10}); err != nil {
+	return nil
+}
+
+// No incident identifier or generated values leave the simulator. The reader
+// must inspect the two services independently, including after a page reload.
+func (l *lab) reset(ctx context.Context) error {
+	l.release()
+	if err := l.queue(ctx, request{Action: "purge"}); err != nil {
 		return err
 	}
-	return l.invoke(ctx, out, "explain_query", map[string]any{"sql": sql, "analyze": true})
+	if _, err := l.admin.Exec(ctx, drop); err != nil {
+		return err
+	}
+	if _, err := l.admin.Exec(ctx, "SELECT pg_stat_statements_reset()"); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (l *lab) simulate(ctx context.Context) error {
+	if err := l.reset(ctx); err != nil {
+		return err
+	}
+	switch rand.IntN(3) {
+	case 0:
+		return l.block(ctx, 1+rand.IntN(l.rows))
+	case 1:
+		// Deliver only a subset. The rest are pending delivery, not waiting for ACK.
+		n := 10 + rand.IntN(batchLimit-9)
+		if err := l.queue(ctx, request{Action: "publish", Count: n}); err != nil {
+			return err
+		}
+		return l.fetch(1 + rand.IntN(n-1))
+	default:
+		return l.visits(ctx, request{ID: 42, Count: 20}, new(report))
+	}
+}
+
+func (l *lab) fetch(n int) error {
+	batch, err := l.worker.FetchNoWait(n)
+	if err != nil {
+		return err
+	}
+	for msg := range batch.Messages() {
+		l.pending = append(l.pending, msg)
+	}
+	return batch.Error()
 }
 
 func (l *lab) queue(ctx context.Context, r request) error {
@@ -214,14 +288,7 @@ func (l *lab) queue(ctx context.Context, r request) error {
 			}
 		}
 	case "fetch":
-		batch, err := l.worker.FetchNoWait(batchLimit)
-		if err != nil {
-			return err
-		}
-		for msg := range batch.Messages() {
-			l.pending = append(l.pending, msg)
-		}
-		return batch.Error()
+		return l.fetch(batchLimit)
 	case "ack":
 		for len(l.pending) > 0 {
 			if err := l.pending[0].DoubleAck(ctx); err != nil {

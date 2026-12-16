@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Интернет-магазин · pg-ops-mcp</title>
+    <link rel="stylesheet" href="fonts.css" />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="probe.css" />
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap row">
+        <strong class="brand"
+          ><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+            <path d="M1 21 16 13 31 21 16 29Z" fill="#287766" />
+            <path d="M1 16 16 8 31 16 16 24Z" fill="#44b394" />
+            <path d="M1 11 16 3 31 11 16 19Z" fill="#70edbe" /></svg
+          >pg-ops-mcp</strong
+        >
+        <a href="/">← Диагностика MCP</a>
+        <span id="status" role="status">Подключение…</span>
+        <button id="raw" disabled><i data-icon="code"></i>Вызовы MCP</button>
+        <button id="full" aria-label="Полный экран" title="Полный экран"><i data-icon="full"></i></button>
+      </div>
+    </header>
+    <main class="wrap">
+      <nav aria-label="Сценарии">
+        <button data-tab="history"><i data-icon="activity"></i>История заказов</button>
+        <button data-tab="locks"><i data-icon="lock"></i>Оплата</button>
+        <button data-tab="broker"><i data-icon="queue"></i>Склад</button>
+      </nav>
+      <div id="intro">
+        <div class="eyebrow" id="step"></div>
+        <h1></h1>
+        <p></p>
+      </div>
+      <form id="history">
+        <label>ID клиента<input name="id" type="number" min="1" max="5000" value="42" required /></label>
+        <label
+          >Открытий страницы<input name="count" type="number" min="1" max="50" value="20" required
+        /></label>
+        <button value="diagnose"><i data-icon="refresh"></i>Найти причину</button>
+        <button value="index"><i data-icon="play"></i>Проверить индекс</button>
+      </form>
+      <form id="locks" hidden>
+        <label>Номер заказа<input name="id" type="number" min="1" max="50000" value="17" required /></label>
+        <button value="block"><i data-icon="play"></i>Воспроизвести зависание</button>
+        <button value="release" formnovalidate>Освободить заказ</button>
+        <button value="locks" formnovalidate><i data-icon="refresh"></i>Обновить</button>
+      </form>
+      <form id="broker" hidden>
+        <label
+          >Заказов в партии<input name="count" type="number" min="1" max="100" value="25" required
+        /></label>
+        <button value="publish"><i data-icon="play"></i>Отправить на склад</button>
+        <button value="fetch" formnovalidate>Забрать из очереди</button>
+        <button value="ack" formnovalidate>Подтвердить приём</button>
+        <button value="purge" formnovalidate>Сбросить</button>
+        <button value="broker" formnovalidate aria-label="Обновить" title="Обновить">
+          <i data-icon="refresh"></i>
+        </button>
+      </form>
+      <p id="error" role="alert" hidden></p>
+      <div class="row" id="summary"><span id="caption" role="status"></span><span id="updated"></span></div>
+      <section id="result" aria-label="Результат"></section>
+      <footer class="row">
+        <span id="source"></span><span>Стенд меняет данные · MCP читает метрики и планы</span>
+      </footer>
+      <noscript>Включите JavaScript и откройте локальный адрес после запуска make demo.</noscript>
+    </main>
+    <dialog>
+      <div class="row">
+        <h2>Вызовы MCP</h2>
+        <select aria-label="Вызов инструмента"></select
+        ><button aria-label="Закрыть" id="close">✕</button>
+      </div>
+      <p></p>
+      <pre></pre>
+    </dialog>
+  </body>
+</html>

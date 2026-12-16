@@ -12,7 +12,7 @@ import (
 
 func handler(l *lab, addr string) http.Handler {
 	mux := http.NewServeMux()
-	for _, file := range []string{"index.html", "style.css", "fonts.css", "app.js"} {
+	for _, file := range []string{"index.html", "practice.html", "style.css", "fonts.css", "app.js", "probe.js", "probe.css"} {
 		path := "/" + file
 		if file == "index.html" {
 			path = "/{$}"
@@ -21,7 +21,7 @@ func handler(l *lab, addr string) http.Handler {
 	}
 	// One shared experiment at a time. Never interleave DDL or ACK batches.
 	busy := make(chan struct{}, 1)
-	mux.HandleFunc("POST /api/run", func(w http.ResponseWriter, r *http.Request) {
+	handle := func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Content-Type") != "application/json" || r.Header.Get("Origin") != "http://"+addr {
 			http.Error(w, "Откройте демо на локальном сервере", http.StatusForbidden)
 			return
@@ -42,7 +42,13 @@ func handler(l *lab, addr string) http.Handler {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		defer cancel()
-		result, err := l.execute(ctx, req)
+		var result any
+		var err error
+		if r.URL.Path == "/api/mcp" {
+			result, err = probe(ctx, l.cli, req.Action)
+		} else {
+			result, err = l.execute(ctx, req)
+		}
 		switch {
 		case errors.Is(err, errInput), errors.Is(err, errLocked), errors.Is(err, errBatch):
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -53,7 +59,9 @@ func handler(l *lab, addr string) http.Handler {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(result)
 		}
-	})
+	}
+	mux.HandleFunc("POST /api/mcp", handle)
+	mux.HandleFunc("POST /api/run", handle)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != addr {
 			http.Error(w, "invalid host", http.StatusForbidden)
