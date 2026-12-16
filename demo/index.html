@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Диагностика через MCP · pg-ops-mcp</title>
+    <link rel="stylesheet" href="fonts.css" />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="probe.css" />
+    <script defer src="probe.js"></script>
+  </head>
+  <body class="probe">
+    <header>
+      <div class="wrap row">
+        <strong class="brand"
+          ><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+            <path d="M1 21 16 13 31 21 16 29Z" fill="#287766" />
+            <path d="M1 16 16 8 31 16 16 24Z" fill="#44b394" />
+            <path d="M1 11 16 3 31 11 16 19Z" fill="#70edbe" /></svg
+          >pg-ops-mcp</strong
+        >
+        <span class="subtitle">Диагностика</span>
+        <span id="status">Подключение…</span>
+        <a href="practice.html">Три примера вручную →</a>
+      </div>
+    </header>
+    <main class="wrap">
+      <div id="intro">
+        <div class="eyebrow">Интернет-магазин · PostgreSQL и JetStream</div>
+        <h1>Что мешает обработке заказов?</h1>
+        <p>
+          Стенд создаёт случайную проблему и скрывает её причину. Клиент ищет ответ через инструменты MCP.
+        </p>
+      </div>
+      <div class="steps">
+        <button id="incident">1. Создать скрытый сбой</button>
+        <button id="scan">2. Проверить через MCP</button>
+        <button id="fix" disabled>3. Исправить на стенде</button>
+        <button id="reset" title="Очистить тестовый поток, статистику, блокировку и индекс">Сбросить</button>
+      </div>
+      <div id="hint" role="status"></div>
+      <div class="workbench">
+        <article class="trace">
+          <div class="row">
+            <h2>Запросы клиента</h2>
+            <span class="badge">stdio</span>
+          </div>
+          <div id="calls"></div>
+          <p>Выберите вызов, чтобы увидеть его параметры и ответ сервера.</p>
+        </article>
+        <article class="wire">
+          <div class="row">
+            <h2>Ответ сервера</h2>
+            <button id="raw" disabled>JSON-RPC ↗</button>
+          </div>
+          <div id="request"></div>
+          <div id="reply"></div>
+        </article>
+      </div>
+      <section id="verdict" aria-live="polite">
+        <div id="symbol">?</div>
+        <div>
+          <h2 id="finding"></h2>
+          <p id="reason"></p>
+        </div>
+      </section>
+      <footer>
+        Вывод строит клиент по ответам MCP. Все изменения выполняет отдельный тестовый стенд. Новый сбой
+        заменяет предыдущий.
+      </footer>
+    </main>
+    <dialog>
+      <div class="row">
+        <h2>Обмен по stdio</h2>
+        <button aria-label="Закрыть" id="close">✕</button>
+      </div>
+      <p>JSON-RPC · запрос и ответ с одним ID</p>
+      <pre></pre>
+    </dialog>
+  </body>
+</html>

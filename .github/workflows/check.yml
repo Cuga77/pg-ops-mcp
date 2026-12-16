@@ -12,6 +12,9 @@ jobs:
           go-version-file: go.mod
       - run: make check
       - run: make test-integration
+      - run: make test-browser
+        env:
+          BROWSER_CHANNEL: chrome
       - run: make docker-up
       - run: make smoke
       - run: make docker-down
