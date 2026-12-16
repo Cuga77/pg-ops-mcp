@@ -15,7 +15,7 @@ import (
 func TestLiveDemo(t *testing.T) {
 	t.Chdir("../..")
 	err := withLab(t.Context(), func(l *lab) error {
-		h := handler(l)
+		h := handler(l, addr)
 		run := func(input request) *report {
 			t.Helper()
 			body, err := json.Marshal(input)

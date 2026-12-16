@@ -7,9 +7,11 @@ import (
 	"testing"
 )
 
+const addr = "127.0.0.1:8787"
+
 func TestLocalAPI(t *testing.T) {
 	const origin = "http://" + addr
-	h := handler(new(lab))
+	h := handler(new(lab), addr)
 	for _, tc := range []struct {
 		host, source, body string
 		want               int

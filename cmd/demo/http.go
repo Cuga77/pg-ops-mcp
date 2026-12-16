@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-func handler(l *lab) http.Handler {
+func handler(l *lab, addr string) http.Handler {
 	mux := http.NewServeMux()
 	for _, file := range []string{"index.html", "style.css", "fonts.css", "app.js"} {
 		path := "/" + file

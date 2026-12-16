@@ -48,7 +48,10 @@
           </select></label
         >
         <label>ID клиента<input name="id" type="number" min="1" max="5000" value="42" required /></label>
-        <code class="query"></code>
+        <code class="query"
+          ><b>SELECT</b> id, amount_cents <b>FROM</b> orders<br /><b>WHERE</b> user_id <span id="op">=</span>
+          <em id="client"></em
+        ></code>
         <button class="primary" value="compare"><i data-icon="play"></i>Сравнить планы</button>
       </form>
       <form id="slow" hidden>
@@ -64,22 +67,22 @@
             value="0"
             required
         /></label>
-        <button value="slow"><i data-icon="refresh"></i>Обновить</button>
-        <button value="clear">Сбросить статистику</button>
+        <button value="slow" formnovalidate><i data-icon="refresh"></i>Обновить</button>
+        <button value="clear" formnovalidate>Сбросить статистику</button>
       </form>
       <form id="locks" hidden>
         <label>ID заказа<input name="id" type="number" min="1" max="50000" value="17" required /></label>
         <button class="primary" value="block"><i data-icon="lock"></i>Создать конфликт</button>
-        <button value="release">Снять блокировку</button>
-        <button value="locks"><i data-icon="refresh"></i>Обновить</button>
+        <button value="release" formnovalidate>Снять блокировку</button>
+        <button value="locks" formnovalidate><i data-icon="refresh"></i>Обновить</button>
       </form>
       <form id="broker" hidden>
         <label>Размер партии<input name="count" type="number" min="1" max="100" value="25" required /></label>
         <button class="primary" value="publish"><i data-icon="plus"></i>Отправить</button>
         <button value="fetch">Получить партию</button>
-        <button value="ack">Подтвердить все</button>
-        <button value="purge">Очистить поток</button>
-        <button value="broker"><i data-icon="refresh"></i>Обновить</button>
+        <button value="ack" formnovalidate>Подтвердить все</button>
+        <button value="purge" formnovalidate>Очистить поток</button>
+        <button value="broker" formnovalidate><i data-icon="refresh"></i>Обновить</button>
       </form>
       <form id="sql" hidden>
         <label
@@ -105,8 +108,9 @@
         ></textarea>
       </form>
       <p id="error" role="alert" hidden></p>
+      <div class="row" id="summary"><span id="caption" role="status"></span><span id="updated"></span></div>
       <section id="result" aria-label="Результат"></section>
-      <footer class="row"><span id="source"></span><span id="updated"></span></footer>
+      <footer class="row"><span id="source"></span></footer>
       <noscript>Включите JavaScript и откройте локальный адрес после запуска make demo.</noscript>
     </main>
     <dialog>

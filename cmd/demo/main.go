@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"flag"
 	"fmt"
 	"log"
 	"net"
@@ -29,8 +30,6 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
-const addr = "127.0.0.1:8787"
-
 type lab struct {
 	admin   *pgxpool.Pool
 	load    *pgxpool.Pool
@@ -45,21 +44,24 @@ type lab struct {
 }
 
 func main() {
+	port := flag.Uint("port", 8787, "HTTP port on 127.0.0.1")
+	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx); err != nil {
+	if err := run(ctx, *port); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(ctx context.Context) error {
-	ln, err := net.Listen("tcp", addr)
+func run(ctx context.Context, port uint) error {
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil {
 		return err
 	}
 	defer ln.Close()
+	addr := ln.Addr().String()
 	return withLab(ctx, func(l *lab) error {
-		srv := &http.Server{Handler: handler(l), ReadTimeout: 5 * time.Second, WriteTimeout: 25 * time.Second, IdleTimeout: 60 * time.Second}
+		srv := &http.Server{Handler: handler(l, addr), ReadTimeout: 5 * time.Second, WriteTimeout: 25 * time.Second, IdleTimeout: 60 * time.Second}
 		done := make(chan error, 1)
 		go func() { done <- srv.Serve(ln) }()
 		fmt.Printf("\nОткройте http://%s  ·  Ctrl+C завершает демо и удаляет контейнеры\n", addr)

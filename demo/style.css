@@ -233,6 +233,7 @@ select {
   cursor: pointer;
 }
 .query {
+  white-space: normal;
   flex: 1;
   margin: 0 10px 1px;
   font-size: 14px;
@@ -267,9 +268,19 @@ textarea {
 #slow input[name="minMS"] {
   width: 100%;
 }
-section {
-  margin-top: 18px;
+#summary {
+  color: var(--gray);
+  font-size: 13px;
+  min-height: 40px;
+  padding: 8px 3px;
 }
+#caption.changed {
+  color: #ffcb86;
+}
+#updated {
+  font-variant-numeric: tabular-nums;
+}
+
 .grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -484,9 +495,7 @@ table code {
 .tree .tree {
   margin-left: 10px;
 }
-#result[aria-busy="true"] {
-  opacity: 0.55;
-}
+
 @media (max-width: 970px) {
   #slow label:nth-of-type(2),
   #locks button:last-child,
@@ -523,6 +532,12 @@ table code {
   }
 }
 @media (max-width: 740px) {
+  #summary.row {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 2px;
+    min-height: 57px;
+  }
   .wrap {
     width: 92%;
   }
@@ -647,8 +662,9 @@ table code {
   form {
     padding: 12px 20px;
   }
-  section {
-    margin-top: 13px;
+  #summary {
+    min-height: 32px;
+    padding-block: 4px;
   }
   .grid article {
     padding: 17px 22px;

@@ -79,14 +79,23 @@ function spark(times, index) {
     ${pts.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3" fill="currentColor"/>`).join("")}</svg>`;
 }
 
-function matrix(n, max) {
-  const size = 200;
-  const lit = max ? Math.ceil((size * n) / max) : 0;
-  let cells = "";
-  for (let i = 0; i < size; i++) {
-    cells += `<rect x="${(i % 50) * 10}" y="${Math.floor(i / 50) * 10}" width="7.5" height="7.5" rx="1.6" fill="${i < lit ? "currentColor" : "#343844"}"/>`;
-  }
-  return `<svg class="matrix" viewBox="0 0 500 38"><title>Одна ячейка ≈ ${num(max / size, 1)} обращений. Округление вверх.</title>${cells}</svg>`;
+function matrix(n, max, index) {
+  const lit = max ? Math.ceil((200 * n) / max) : 0;
+  const rows = Math.floor(lit / 50) * 10;
+  const tail = (lit % 50) * 10;
+  return `<svg class="matrix" viewBox="0 0 500 38">
+    <title>Одна ячейка ≈ ${num(max / 200, 1)} обращений. Округление вверх.</title>
+    <defs>
+      <pattern id="cells${index}" patternUnits="userSpaceOnUse" width="10" height="10">
+        <rect width="7.5" height="7.5" rx="1.6" fill="white"/>
+      </pattern>
+      <mask id="grid${index}"><rect width="500" height="40" fill="url(#cells${index})"/></mask>
+    </defs>
+    <g mask="url(#grid${index})">
+      <rect width="500" height="40" fill="#343844"/>
+      <path d="M0 0 H500 V${rows} H${tail} v10 H0 Z" fill="currentColor"/>
+    </g>
+  </svg>`;
 }
 
 function series(calls) {
@@ -113,7 +122,7 @@ function comparison(data) {
         ${spark(times, i)}
       </div>
       <div class="row muted">Обращения к буферам<b>${num(blocks)}</b></div>
-      ${matrix(blocks, max)}
+      ${matrix(blocks, max, i)}
       <div class="row detail"><span>Получено строк <b>${num(plan["Actual Rows"])}</b></span>
         ${
           plan["Heap Fetches"] != null
@@ -151,7 +160,7 @@ function slow(data, rows) {
   const body = rows
     .map(
       (r) => `<tr>
-    <td><code>${esc(r.query)}</code><svg class="bar" width="100%" aria-hidden="true"><rect fill="currentColor" height="5" width="${(100 * r.total_exec_ms) / rows[0].total_exec_ms}%"/></svg></td>
+    <td><code>${esc(r.query)}</code><svg class="bar" width="100%" aria-hidden="true"><rect fill="currentColor" height="5" width="${rows[0].total_exec_ms ? (100 * r.total_exec_ms) / rows[0].total_exec_ms : 0}%"/></svg></td>
     <td>${num(r.calls)}</td><td>${num(r.mean_exec_ms, 3)}</td><td>${num(r.total_exec_ms, 2)}</td>
   </tr>`,
     )
@@ -190,8 +199,9 @@ function locks(data, report) {
 }
 
 function broker(data, report) {
-  const stream = report.streams[0],
-    worker = stream.consumers[0];
+  const stream = report.streams[0];
+  const worker = stream?.consumers[0];
+  if (!worker) return empty("queue", "Обработчик не найден", "Проверьте поток ORDERS и обновите данные.");
   const pending = worker.num_pending,
     inflight = worker.num_ack_pending;
   const total = stream.messages,
@@ -240,131 +250,238 @@ function sql(data, result) {
   );
 }
 
-let tab,
-  last,
-  busy = false;
-const dialog = $("dialog"),
-  output = $("#result"),
-  statusEl = $("#status");
+const dialog = $("dialog");
+const output = $("#result");
 const field = (form, name) => $("#" + form).elements.namedItem(name);
+const views = new Map();
+const pending = new Set();
+let tab,
+  dialogCalls,
+  polling = false;
+let queue = Promise.resolve();
+
+function text(el, value) {
+  if (el.textContent !== value) el.textContent = value;
+}
+
+// Only the result contains generated markup. Keep matching nodes (including
+// the SVG charts and selected SQL text) when a measurement changes.
+function updateResult(parent, next) {
+  const nodes = [...next.childNodes];
+  for (const [i, node] of nodes.entries()) {
+    const current = parent.childNodes[i];
+    if (!current) parent.append(node);
+    else if (current.isEqualNode(node)) continue;
+    else if (current.nodeName !== node.nodeName) current.replaceWith(node);
+    else if (current.nodeType === Node.TEXT_NODE) {
+      if (current.data !== node.data) current.data = node.data;
+    } else {
+      for (const attr of [...current.attributes]) {
+        if (!node.hasAttribute(attr.name)) current.removeAttribute(attr.name);
+      }
+      for (const { name, value } of node.attributes) {
+        if (current.getAttribute(name) !== value) current.setAttribute(name, value);
+      }
+      updateResult(current, node);
+    }
+  }
+  while (parent.childNodes.length > nodes.length) parent.lastChild.remove();
+}
+
 function preview() {
-  const id = field("compare", "id").value;
-  const op = field("compare", "range").value === "one" ? "=" : "&lt;=";
-  $(".query").innerHTML =
-    `<b>SELECT</b> id, amount_cents <b>FROM</b> orders<br><b>WHERE</b> user_id ${op} <em>${esc(id)}</em>`;
+  text($("#op"), field("compare", "range").value === "one" ? "=" : "<=");
+  text($("#client"), field("compare", "id").value || "…");
 }
 function example() {
   field("sql", "sql").value = examples[field("sql", "example").selectedIndex];
 }
+
+// Request only the fields used by this action. In particular, a draft batch
+// size must never prevent an ACK, a refresh or a rollback.
+function parameters(action) {
+  const values = { action };
+  if (action === "compare") {
+    values.id = field("compare", "id").valueAsNumber;
+    values.range = field("compare", "range").value === "many";
+  }
+  if (action === "sql") values.sql = field("sql", "sql").value;
+  if (action === "block") values.id = field("locks", "id").valueAsNumber;
+  if (["slow", "load", "clear"].includes(action)) values.minMS = field("slow", "minMS").valueAsNumber;
+  if (action === "load") values.count = field("slow", "count").valueAsNumber;
+  if (action === "publish" || action === "fetch") values.count = field("broker", "count").valueAsNumber;
+  return values;
+}
+
+function caption() {
+  const view = views.get(tab);
+  const old = view?.params;
+  let label = "",
+    changed = false;
+  if (old) {
+    const draft = parameters(tab);
+    if (tab === "compare") {
+      changed = old.id !== draft.id || old.range !== draft.range;
+      label = `ID ${old.range ? "≤" : "="} ${old.id}`;
+    } else if (tab === "slow") {
+      changed = old.minMS !== draft.minMS;
+      label = `Порог · ${old.minMS.toLocaleString("ru-RU", { maximumFractionDigits: 12 })} мс`;
+    } else if (tab === "sql") {
+      changed = old.sql !== draft.sql;
+      label = changed ? "Запрос изменён" : "Результат проверки";
+    } else if (tab === "locks") {
+      label = view.data.lockedID
+        ? `Заказ № ${view.data.lockedID} · обновление раз в секунду`
+        : "Состояние блокировок";
+    } else label = "Состояние потока";
+    if (changed || view.error) label = "Предыдущий результат · " + label;
+  }
+  if (pending.has(tab)) label = label ? label + " · обновляем…" : "Запрос к MCP…";
+  text($("#caption"), label);
+  $("#caption").classList.toggle("changed", changed || !!view?.error);
+}
+
 function controls() {
-  const lock = tab === "locks" && last?.lockedID;
-  const worker = tab === "broker" && last?.calls[0].result.streams[0].consumers[0];
+  const data = views.get(tab)?.data;
+  const lock = tab === "locks" && data?.lockedID;
+  const worker = tab === "broker" && data?.calls[0].result.streams[0]?.consumers[0];
   const inactive = {
     block: !!lock,
     release: !lock,
     fetch: !worker?.num_pending,
     ack: !worker?.num_ack_pending,
   };
-  document.querySelectorAll("form button,nav button").forEach((btn) => {
-    btn.disabled = busy || !!inactive[btn.value];
-  });
-  document.querySelectorAll("input,select:not(dialog select),textarea").forEach((el) => {
-    el.disabled = busy || (!!lock && el === field("locks", "id"));
-  });
-  $("#raw").disabled = busy || !last;
+  const busy = pending.has(tab);
+  for (const btn of document.querySelectorAll("#" + tab + " button")) {
+    const disabled = busy || !!inactive[btn.value];
+    if (btn.disabled !== disabled) btn.disabled = disabled;
+  }
+  if (tab === "locks") {
+    const id = field("locks", "id");
+    if (id.disabled !== !!lock) id.disabled = !!lock;
+    if (lock && id.valueAsNumber !== lock) id.value = lock;
+  }
+  if ($("#raw").disabled !== !data) $("#raw").disabled = !data;
+  if (busy) output.setAttribute("aria-busy", "true");
+  else if (output.hasAttribute("aria-busy")) output.removeAttribute("aria-busy");
+  caption();
 }
-function invalidate() {
-  last = null;
-  output.replaceChildren();
-  $("#updated").textContent = "";
-  $("#error").hidden = true;
+
+function display() {
+  const view = views.get(tab);
+  const data = view?.data;
+  if (data) {
+    const template = document.createElement("template");
+    template.innerHTML = tabs[tab][3](data, data.calls[0].result);
+    updateResult(output, template.content);
+  } else output.replaceChildren();
+  text($("#updated"), view?.time || "");
+  text(
+    $("#source"),
+    !data
+      ? ""
+      : tab === "broker"
+        ? "NATS JetStream · observer"
+        : `PostgreSQL ${data.version} · ${num(data.rows)} заказов · ops_reader`,
+  );
+  text($("#error"), view?.error || "");
+  if ($("#error").hidden !== !view?.error) $("#error").hidden = !view?.error;
   controls();
 }
 
-async function run(action, poll = false) {
-  if (busy) return;
-  const params = Object.fromEntries(new FormData($("#" + tab)));
-  if (tab === "locks" && last?.lockedID) params.id = last.lockedID;
-  delete params.example;
-  for (const key of ["id", "minMS", "count"]) if (key in params) params[key] = Number(params[key]);
-  if ("range" in params) params.range = params.range === "many";
-  if (!poll) invalidate();
-  busy = true;
+async function request(params) {
+  if (location.protocol === "file:")
+    throw new Error("Запустите make demo и откройте http://127.0.0.1:8787 в браузере.");
+  const response = await fetch("/api/run", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(params),
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!response.ok) throw new Error((await response.text()).trim());
+  const raw = await response.text();
+  // PostgreSQL query IDs may exceed the safe integer range of JavaScript.
+  return JSON.parse(raw, (key, value, ctx) => (key === "query_id" && ctx?.source ? ctx.source : value));
+}
+
+// The lab accepts one experiment at a time. Queue explicit actions behind a
+// running poll, but skip a queued automatic refresh if its tab was closed.
+function run(action, mode = "manual") {
+  const name = tab;
+  const poll = mode === "poll";
+  if (pending.has(name) || (poll && polling)) return;
+  if (poll) polling = true;
+  const params = parameters(action);
   if (!poll) {
-    output.setAttribute("aria-busy", "true");
-    statusEl.textContent = "Запрос к MCP…";
-  }
-  controls();
-  try {
-    if (location.protocol === "file:")
-      throw new Error("Запустите make demo и откройте http://127.0.0.1:8787 в браузере.");
-    const response = await fetch("/api/run", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, ...params }),
-      signal: AbortSignal.timeout(20000),
-    });
-    if (!response.ok) throw new Error(await response.text());
-    const raw = await response.text();
-    // PostgreSQL query IDs may exceed the safe integer range of JavaScript.
-    const data = JSON.parse(raw, (key, value, ctx) =>
-      key === "query_id" && ctx?.source ? ctx.source : value,
-    );
-    const first = data.calls[0];
-    output.innerHTML = tabs[tab][3](data, first.result);
-    last = data;
-    if (data.lockedID) field("locks", "id").value = data.lockedID;
-    statusEl.textContent = "MCP подключён";
-    statusEl.className = "live";
-    $("#error").hidden = true;
-    $("#source").textContent =
-      tab === "broker"
-        ? "NATS JetStream · observer"
-        : `PostgreSQL ${data.version} · ${num(data.rows)} заказов · ops_reader`;
-    $("#updated").textContent = "Обновлено в " + new Date().toLocaleTimeString("ru-RU");
-  } catch (error) {
-    invalidate();
-    $("#error").hidden = false;
-    $("#error").textContent =
-      error instanceof TypeError
-        ? "Нет ответа от стенда. Проверьте, что make demo запущен, и повторите запрос."
-        : error.message;
-    statusEl.textContent = "Ошибка запроса";
-    statusEl.className = "";
-    console.error(error);
-  } finally {
-    busy = false;
-    output.removeAttribute("aria-busy");
+    pending.add(name);
     controls();
   }
+  queue = queue
+    .then(async () => {
+      try {
+        if (mode !== "manual" && name !== tab) return;
+        const data = await request(params);
+        views.set(name, { data, params, time: "Обновлено в " + new Date().toLocaleTimeString("ru-RU") });
+        text($("#status"), "MCP подключён");
+        if (!$("#status").classList.contains("live")) $("#status").classList.add("live");
+      } catch (error) {
+        const message =
+          error instanceof TypeError
+            ? "Нет ответа от стенда. Проверьте, что make demo запущен, и повторите запрос."
+            : error.message;
+        views.set(name, { ...views.get(name), error: message });
+        if (
+          error instanceof TypeError ||
+          error.name === "TimeoutError" ||
+          !$("#status").classList.contains("live")
+        ) {
+          text($("#status"), error instanceof TypeError ? "Нет связи" : "Ошибка запроса");
+          $("#status").classList.remove("live");
+        }
+      } finally {
+        if (poll) polling = false;
+        else pending.delete(name);
+        if (name === tab) display();
+      }
+    })
+    .catch((error) => {
+      console.error(error);
+      text($("#error"), "Не удалось отобразить результат. Повторите запрос.");
+      $("#error").hidden = false;
+      controls();
+    });
 }
 
 function openTab(name) {
-  if (busy) return;
+  if (tab === name) return;
+  if (tab) {
+    $("#" + tab).hidden = true;
+    $("nav [aria-current]").removeAttribute("aria-current");
+  }
   tab = name;
-  document.querySelectorAll("form").forEach((el) => (el.hidden = el.getAttribute("id") !== name));
-  document
-    .querySelectorAll("nav button")
-    .forEach((el) =>
-      el.dataset.tab === name ? el.setAttribute("aria-current", "page") : el.removeAttribute("aria-current"),
-    );
+  $("#" + name).hidden = false;
+  $('nav [data-tab="' + name + '"]').setAttribute("aria-current", "page");
   const [title, desc, tool] = tabs[name];
-  $("h1").textContent = title;
-  $("#intro p").textContent = desc;
-  $("#tool").textContent = tool;
-  $("#source").textContent = "";
-  invalidate();
-  if (tab !== "sql" || field("sql", "sql").value === examples[0]) run(name);
+  text($("h1"), title);
+  text($("#intro p"), desc);
+  text($("#tool"), tool);
+  display();
+  if (name === "compare" || name === "sql") {
+    if (!views.has(name)) run(name, "auto");
+  } else if (name !== "slow" || field("slow", "minMS").validity.valid) {
+    run(name, "auto");
+  }
 }
+
 function showCall() {
-  $("dialog pre").textContent = JSON.stringify(last.calls[$("dialog select").selectedIndex], null, 2);
+  $("dialog pre").textContent = JSON.stringify(dialogCalls[$("dialog select").selectedIndex], null, 2);
 }
 $("#raw").onclick = () => {
-  const half = last.calls.length / 2;
-  $("dialog select").hidden = last.calls.length === 1;
+  dialogCalls = views.get(tab).data.calls;
+  const half = dialogCalls.length / 2;
+  $("dialog select").hidden = dialogCalls.length === 1;
   $("dialog select").replaceChildren(
-    ...last.calls.map(
-      (c, i) => new Option((i < half ? "Без индекса" : "С индексом") + " · " + ((i % half) + 1), i),
+    ...dialogCalls.map(
+      (_, i) => new Option((i < half ? "Без индекса" : "С индексом") + " · " + ((i % half) + 1), i),
     ),
   );
   showCall();
@@ -382,18 +499,29 @@ $("nav").onclick = (event) => {
 document.querySelectorAll("form").forEach((form) => {
   form.onsubmit = (event) => {
     event.preventDefault();
+    if (tab === "slow" && !field("slow", "minMS").reportValidity()) return;
     run(event.submitter?.value || tab);
   };
 });
 $("#compare").oninput = () => {
   preview();
-  invalidate();
+  caption();
 };
-$("#sql").oninput = invalidate;
-field("sql", "example").onchange = example;
-field("slow", "minMS").oninput = invalidate;
+field("sql", "sql").oninput = caption;
+field("sql", "example").onchange = () => {
+  example();
+  caption();
+};
+field("slow", "minMS").oninput = caption;
+field("slow", "minMS").onkeydown = (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    $("#slow").requestSubmit($('#slow button[value="slow"]'));
+  }
+};
 setInterval(() => {
-  if (tab === "locks" && last?.lockedID && !dialog.open && !document.hidden) run("locks", true);
+  if (tab === "locks" && views.get(tab)?.data?.lockedID && !dialog.open && !document.hidden)
+    run("locks", "poll");
 }, 1000);
 example();
 preview();

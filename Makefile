@@ -33,3 +33,9 @@ smoke: deploy/.env
 demo: build
 	go build -buildvcs=false -o bin/demo ./cmd/demo
 	./bin/demo
+
+.PHONY: test-browser
+test-browser: build
+	go build -buildvcs=false -o bin/demo-test ./cmd/demo
+	npm ci --prefix tests/browser --ignore-scripts --no-fund --no-audit
+	npm test --prefix tests/browser
